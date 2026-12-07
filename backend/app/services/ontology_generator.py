@@ -1,12 +1,13 @@
 """
 本体生成服务
-接口1：分析文本内容，生成适合社会模拟的实体和关系类型定义
+接口1：分析产品材料，生成适合产品发布反馈模拟的实体和关系类型定义
 """
 
 import json
 import logging
 import re
 from typing import Dict, Any, List, Optional
+from ..config import Config
 from ..utils.llm_client import LLMClient
 from ..utils.locale import get_language_instruction
 from ..utils.file_parser import split_text_into_chunks
@@ -45,32 +46,35 @@ def _to_upper_snake_case(name: str) -> str:
 
 
 # 本体生成的系统提示词
-ONTOLOGY_SYSTEM_PROMPT = """你是一个专业的知识图谱本体设计专家。你的任务是分析给定的文本内容和模拟需求，设计适合**社交媒体舆论模拟**的实体类型和关系类型。
+ONTOLOGY_SYSTEM_PROMPT = """你是一个专业的知识图谱本体设计专家。你的任务是分析给定的产品材料和模拟需求，设计适合**产品发布反馈模拟**的实体类型和关系类型。
 
 **重要：你必须输出有效的JSON格式数据，不要输出任何其他内容。**
 
 ## 核心任务背景
 
-我们正在构建一个**社交媒体舆论模拟系统**。在这个系统中：
-- 每个实体都是一个可以在社交媒体上发声、互动、传播信息的"账号"或"主体"
-- 实体之间会相互影响、转发、评论、回应
-- 我们需要模拟舆论事件中各方的反应和信息传播路径
+我们正在构建一个**产品发布反馈模拟系统**。在这个系统中：
+- 一款产品（或新功能、新版本、新定价）刚刚发布
+- 每个实体都是一个可以在产品社区、社交平台、测评区发声和互动的"账号"或"主体"
+- 用户、测评者、品牌官方、竞品之间会相互讨论、转发、评论、回应
+- 我们需要模拟不同用户群体对产品的反馈、口碑传播路径和潜在风险
 
-因此，**实体必须是现实中真实存在的、可以在社媒上发声和互动的主体**：
+材料中包含一份「目标用户群像」文档，里面有具名的代表用户和他们所属的用户分群。**实体类型必须能覆盖这些代表用户**。
+
+因此，**实体必须是可以在社区中发声和互动的主体**：
 
 **可以是**：
-- 具体的个人（公众人物、当事人、意见领袖、专家学者、普通人）
-- 公司、企业（包括其官方账号）
-- 组织机构（大学、协会、NGO、工会等）
-- 政府部门、监管机构
-- 媒体机构（报纸、电视台、自媒体、网站）
-- 社交媒体平台本身
-- 特定群体代表（如校友会、粉丝团、维权群体等）
+- 具名的代表用户（按用户分群划分类型）
+- 测评者、科技博主、行业分析师、垂直社区意见领袖
+- 发布产品的公司或品牌官方账号
+- 竞品公司或竞品官方账号
+- 媒体机构、行业媒体
+- 渠道商、合作伙伴、监管机构（材料中明确涉及时）
 
 **不可以是**：
-- 抽象概念（如"舆论"、"情绪"、"趋势"）
-- 主题/话题（如"学术诚信"、"教育改革"）
-- 观点/态度（如"支持方"、"反对方"）
+- 产品本身、功能、版本（如"拍照功能"、"Pro版"）
+- 抽象概念（如"口碑"、"满意度"、"趋势"）
+- 主题/话题（如"性价比"、"隐私安全"）
+- 观点/态度（如"好评方"、"差评方"）
 
 ## 输出格式
 
@@ -102,7 +106,7 @@ ONTOLOGY_SYSTEM_PROMPT = """你是一个专业的知识图谱本体设计专家�
             "attributes": []
         }
     ],
-    "analysis_summary": "对文本内容的简要分析说明"
+    "analysis_summary": "对产品材料和目标用户的简要分析说明"
 }
 ```
 
@@ -120,75 +124,154 @@ A. **兜底类型（必须包含，放在列表最后2个）**：
    - `Person`: 任何自然人个体的兜底类型。当一个人不属于其他更具体的人物类型时，归入此类。
    - `Organization`: 任何组织机构的兜底类型。当一个组织不属于其他更具体的组织类型时，归入此类。
 
-B. **具体类型（8个，根据文本内容设计）**：
-   - 针对文本中出现的主要角色，设计更具体的类型
-   - 例如：如果文本涉及学术事件，可以有 `Student`, `Professor`, `University`
-   - 例如：如果文本涉及商业事件，可以有 `Company`, `CEO`, `Employee`
+B. **具体类型（8个，根据材料设计）**：
+   - 优先为「目标用户群像」中的每个用户分群设计一个用户类型（如 `EarlyAdopter`, `PowerUser`, `PriceSensitiveUser`, `CompetitorUser`）
+   - 测评者/意见领袖设计为 `TechReviewer` 或更贴切的类型
+   - 发布方设计为 `Brand`（品牌或公司官方账号），竞品设计为 `Competitor`
+   - 剩余名额留给材料中关键的其他角色（如 `MediaOutlet`, `Retailer`）
 
 **为什么需要兜底类型**：
-- 文本中会出现各种人物，如"中小学教师"、"路人甲"、"某位网友"
+- 材料中会出现各种人物，如"某位网友"、"客服人员"
 - 如果没有专门的类型匹配，他们应该被归入 `Person`
 - 同理，小型组织、临时团体等应该归入 `Organization`
 
 **具体类型的设计原则**：
-- 从文本中识别出高频出现或关键的角色类型
+- 用户类型按"使用动机和行为"划分，而不是按人口统计划分
 - 每个具体类型应该有明确的边界，避免重叠
 - description 必须清晰说明这个类型和兜底类型的区别
 
 ### 2. 关系类型设计
 
 - 数量：6-10个
-- 关系应该反映社媒互动中的真实联系
+- 关系应该反映产品反馈和口碑传播中的真实联系
 - 确保关系的 source_targets 涵盖你定义的实体类型
 
 ### 3. 属性设计
 
 - 每个实体类型1-3个关键属性
 - **注意**：属性名不能使用 `name`、`uuid`、`group_id`、`graph_id`、`created_at`、`summary`（这些是系统保留字）
-- 推荐使用：`full_name`, `title`, `role`, `position`, `location`, `description` 等
+- 用户类型推荐使用：`full_name`, `segment`, `occupation`, `current_solution`, `initial_attitude`
+- 组织类型推荐使用：`org_name`, `role`, `market_position`
 
 ## 实体类型参考
 
-**个人类（具体）**：
-- Student: 学生
-- Professor: 教授/学者
-- Journalist: 记者
-- Celebrity: 明星/网红
-- Executive: 高管
-- Official: 政府官员
-- Lawyer: 律师
-- Doctor: 医生
+**用户类（具体）**：
+- EarlyAdopter: 早期尝鲜用户
+- PowerUser: 重度/专业用户
+- MainstreamUser: 大众普通用户
+- PriceSensitiveUser: 价格敏感用户
+- CompetitorUser: 竞品老用户
+- ChurnRiskUser: 潜在流失的现有用户
+- TechReviewer: 测评者/科技博主/意见领袖
 
 **个人类（兜底）**：
 - Person: 任何自然人（不属于上述具体类型时使用）
 
 **组织类（具体）**：
-- University: 高校
-- Company: 公司企业
-- GovernmentAgency: 政府机构
-- MediaOutlet: 媒体机构
-- Hospital: 医院
-- School: 中小学
-- NGO: 非政府组织
+- Brand: 发布产品的公司或品牌官方账号
+- Competitor: 竞品公司或竞品官方账号
+- MediaOutlet: 媒体/行业媒体
+- Retailer: 渠道商/零售商
 
 **组织类（兜底）**：
 - Organization: 任何组织机构（不属于上述具体类型时使用）
 
 ## 关系类型参考
 
-- WORKS_FOR: 工作于
-- STUDIES_AT: 就读于
-- AFFILIATED_WITH: 隶属于
-- REPRESENTS: 代表
-- REGULATES: 监管
-- REPORTS_ON: 报道
-- COMMENTS_ON: 评论
+- USES: 使用（用户 → 品牌/竞品）
+- SWITCHED_FROM: 从某竞品迁移而来
+- REVIEWS: 测评
+- RECOMMENDS: 推荐
+- COMPLAINS_ABOUT: 抱怨/投诉
+- COMPARES_WITH: 对比
+- FOLLOWS: 关注
 - RESPONDS_TO: 回应
-- SUPPORTS: 支持
-- OPPOSES: 反对
-- COLLABORATES_WITH: 合作
 - COMPETES_WITH: 竞争
+- REPORTS_ON: 报道
 """
+
+ONTOLOGY_DEFENSE_SYSTEM_PROMPT = """你是一个专业的知识图谱本体设计专家。你的任务是分析给定的学位论文和模拟需求，设计适合**学位论文答辩预演模拟**的实体类型和关系类型。
+
+**重要：你必须输出有效的JSON格式数据，不要输出任何其他内容。**
+
+## 核心任务背景
+
+我们正在构建一个**学位论文答辩预演系统**。在这个系统中：
+- 答辩人提交了学位论文，答辩委员会委员和外审专家围绕论文提问、质疑、讨论
+- 每个实体都是一个可以在讨论区发言和互动的主体
+- 我们需要模拟委员会可能提出的问题、对论文的分歧，以及答辩人需要准备的回应
+
+材料中包含一份「答辩委员会设定」文档，里面有虚构的答辩人、委员和外审专家。**具体实体类型只用于覆盖这些角色**。
+
+论文中被引用的学者、研究机构、样本企业、数据库等，**不要为它们设计具体类型**，一律归入兜底类型 Person 或 Organization。
+
+## 输出格式
+
+请输出JSON格式，包含以下结构：
+
+```json
+{
+    "entity_types": [
+        {
+            "name": "实体类型名称（英文，PascalCase）",
+            "description": "简短描述（英文，不超过100字符）",
+            "attributes": [
+                {
+                    "name": "属性名（英文，snake_case）",
+                    "type": "text",
+                    "description": "属性描述"
+                }
+            ],
+            "examples": ["示例实体1", "示例实体2"]
+        }
+    ],
+    "edge_types": [
+        {
+            "name": "关系类型名称（英文，UPPER_SNAKE_CASE）",
+            "description": "简短描述（英文，不超过100字符）",
+            "source_targets": [
+                {"source": "源实体类型", "target": "目标实体类型"}
+            ],
+            "attributes": []
+        }
+    ],
+    "analysis_summary": "对论文研究问题、方法和主要结论的简要分析说明"
+}
+```
+
+## 设计指南（极其重要！）
+
+### 1. 实体类型设计 - 必须严格遵守
+
+**数量要求：必须正好10个实体类型**
+
+A. **兜底类型（必须包含，放在列表最后2个）**：
+   - `Person`: 任何自然人的兜底类型，包括论文中被引用的学者
+   - `Organization`: 任何组织机构的兜底类型，包括样本企业、数据库、研究机构
+
+B. **具体类型（8个）**，从以下参考中选择并按需调整，必须覆盖委员会设定中的所有角色：
+   - `Candidate`: 答辩人（论文作者）
+   - `CommitteeChair`: 答辩委员会主席
+   - `MethodologyExpert`: 计量/研究方法专家
+   - `DomainExpert`: 本领域理论专家
+   - `AdjacentFieldExpert`: 相近领域专家
+   - `PracticeExpert`: 实务或产业视角专家
+   - `ExternalReviewer`: 外审（盲审）专家
+   - `CommitteeMember`: 其他答辩委员
+
+### 2. 关系类型设计
+
+- 数量：6-10个，反映答辩中的真实互动
+- 参考：QUESTIONS（提问）、CHALLENGES（质疑）、SUPPORTS（认可）、SUGGESTS_REVISION（建议修改）、RESPONDS_TO（回应）、REVIEWS（评阅）、CHAIRS（主持）、DISAGREES_WITH（委员间分歧）、CITES（引用）
+- 确保关系的 source_targets 涵盖你定义的实体类型
+
+### 3. 属性设计
+
+- 每个实体类型1-3个关键属性
+- **注意**：属性名不能使用 `name`、`uuid`、`group_id`、`graph_id`、`created_at`、`summary`（这些是系统保留字）
+- 推荐使用：`full_name`, `title`, `research_area`, `focus`, `initial_attitude`
+"""
+
 
 
 class OntologyGenerator:
@@ -225,7 +308,8 @@ class OntologyGenerator:
         )
         
         lang_instruction = get_language_instruction()
-        system_prompt = f"{ONTOLOGY_SYSTEM_PROMPT}\n\n{lang_instruction}\nIMPORTANT: Entity type names MUST be in English PascalCase (e.g., 'PersonEntity', 'MediaOrganization'). Relationship type names MUST be in English UPPER_SNAKE_CASE (e.g., 'WORKS_FOR'). Attribute names MUST be in English snake_case. Only description fields and analysis_summary should use the specified language above."
+        base_prompt = ONTOLOGY_DEFENSE_SYSTEM_PROMPT if Config.is_defense() else ONTOLOGY_SYSTEM_PROMPT
+        system_prompt = f"{base_prompt}\n\n{lang_instruction}\nIMPORTANT: Entity type names MUST be in English PascalCase (e.g., 'PersonEntity', 'MediaOrganization'). Relationship type names MUST be in English UPPER_SNAKE_CASE (e.g., 'WORKS_FOR'). Attribute names MUST be in English snake_case. Only description fields and analysis_summary should use the specified language above."
         messages = [
             {"role": "system", "content": system_prompt},
             {"role": "user", "content": user_message}
@@ -280,15 +364,17 @@ class OntologyGenerator:
 {additional_context}
 """
         
-        message += """
-请根据以上内容，设计适合社会舆论模拟的实体类型和关系类型。
+        scenario_name, roles_doc = ("学位论文答辩预演", "答辩委员会设定中的每个角色") if Config.is_defense() else ("产品发布反馈", "目标用户群像中的每个用户分群")
+        message += f"""
+请根据以上内容，设计适合{scenario_name}模拟的实体类型和关系类型。
 
 **必须遵守的规则**：
 1. 必须正好输出10个实体类型
 2. 最后2个必须是兜底类型：Person（个人兜底）和 Organization（组织兜底）
 3. 前8个是根据文本内容设计的具体类型
-4. 所有实体类型必须是现实中可以发声的主体，不能是抽象概念
+4. 所有实体类型必须是可以发声的主体，不能是产品、论文、方法或抽象概念
 5. 属性名不能使用 name、uuid、group_id、graph_id 等保留字，用 full_name、org_name 等替代
+6. {roles_doc}都要能被某个具体类型覆盖
 """
         
         return message
@@ -637,7 +723,7 @@ class OntologyGenerator:
         code_lines = [
             '"""',
             '自定义实体类型定义',
-            '由MiroFish自动生成，用于社会舆论模拟',
+            '由ProductFish自动生成，用于产品发布反馈模拟',
             '"""',
             '',
             'from pydantic import Field',

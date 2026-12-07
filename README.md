@@ -24,6 +24,20 @@
 
 </div>
 
+## 🧭 About ProductFish
+
+> **ProductFish is a modified version of [MiroFish](https://github.com/666ghj/MiroFish) by 666ghj**, released under the same AGPL-3.0 license. All credit for the original engine goes to the original authors.
+
+ProductFish retargets the engine from public-opinion simulation to **product launch feedback** and adds a **thesis defense rehearsal** mode (`PRODUCTFISH_SCENARIO=product|defense`). Main changes:
+
+- Generates target user personas (or a fictional defense committee) from your documents, so there are agents to simulate
+- Local SQLite graph backend by default (`GRAPH_BACKEND=local`); no Zep account needed, data stays on your machine
+- Word `.docx` upload; Docker split into a slim backend image and an nginx frontend
+- Robustness for OpenAI-compatible relays: streaming, concurrency cap, 429 backoff, retries on dropped streams, runaway-reasoning cutoff
+- Fixes: simulation clock starting at midnight, single-platform runs not logging actions, interrupted runs not restartable, duplicated opening posts, report interviews that could never succeed
+
+See [README-ZH.md](./README-ZH.md) for details. LLM-simulated feedback is useful for spotting likely issues before a launch or a defense; it does not replace real user research.
+
 ## ⚡ Overview
 
 **MiroFish** is a next-generation AI prediction engine powered by multi-agent technology. By extracting seed information from the real world (such as breaking news, policy drafts, or financial signals), it automatically constructs a high-fidelity parallel digital world. Within this space, thousands of intelligent agents with independent personalities, long-term memory, and behavioral logic freely interact and undergo social evolution. You can inject variables dynamically from a "God's-eye view" to precisely deduce future trajectories — **rehearse the future in a digital sandbox, and win decisions after countless simulations**.

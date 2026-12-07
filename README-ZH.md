@@ -24,6 +24,32 @@
 
 </div>
 
+## 🧭 ProductFish 改造说明
+
+> **ProductFish 基于原作者 666ghj 的 [MiroFish](https://github.com/666ghj/MiroFish) 修改**，沿用 AGPL-3.0 协议，原项目的全部功劳归原作者。
+
+本项目是在 MiroFish 基础上改造的**产品发布反馈模拟**版本：上传产品介绍、发布文案、PRD 或定价方案，描述发布场景和想了解的问题，即可模拟不同用户分群在产品社区里的反馈。
+
+与原版的区别：
+
+- **自动生成目标用户群像**：产品材料里通常没有"会反馈的用户"。上传后会先由 LLM 生成用户分群、具名代表用户、测评者、品牌官方账号与竞品（`backend/app/services/persona_synthesizer.py`），与原始材料一起写入图谱。生成结果保存在项目文件中，文件名为「目标用户群像（ProductFish 自动生成）.md」，可用于核对。
+- **本体、人设、模拟配置、报告、采访**的提示词均改为产品发布反馈语境，报告聚焦分群反馈、核心好评与槽点、风险和改进建议。
+- 用户数量通过 `.env` 中的 `PRODUCT_PERSONA_COUNT`（默认 24）和 `PRODUCT_REVIEWER_COUNT`（默认 3）调整。
+- `docker-compose.yml` 改为用本目录代码本地构建，不再拉取上游镜像。
+- **默认不再需要 Zep 账号**：`GRAPH_BACKEND=local` 时图谱存在本地 SQLite（`backend/uploads/local_graph/graph.db`），实现了上层代码用到的 Zep SDK 接口子集。实体抽取用配置的 LLM，默认只抽取自动生成的角色设定（`LOCAL_GRAPH_EXTRACT=persona`，通常 1-3 次调用），原始材料与模拟中的发言用 BM25 全文检索。需要 Zep Cloud 时设 `GRAPH_BACKEND=zep` 并填 `ZEP_API_KEY`。
+
+> 注意：模拟用户由 LLM 扮演，适合在发布前发现可能的槽点、准备 FAQ 和应对预案，不能代替真实用户调研、A/B 测试或灰度数据。
+
+### 答辩预演模式
+
+在 `.env` 中设置 `PRODUCTFISH_SCENARIO=defense` 后，上传学位论文（PDF/MD/TXT/DOCX；旧版 .doc 需先另存为 .docx），描述答辩场景即可：
+
+- 自动生成**虚构的**答辩委员会（主席、方法专家、领域专家等）和外审专家，保存为「答辩委员会设定（ProductFish 自动生成）.md」
+- 只运行讨论区（Reddit）形式，不加载 twhin-bert；论文中被引学者、样本企业（归入 Person/Organization）不会成为 Agent
+- 报告输出关键问题清单、薄弱环节、委员分歧与回答要点
+
+> 论文全文会发送给所配置的 LLM 服务商并写入 Zep Cloud，未公开的论文请先确认可以接受。
+
 ## ⚡ 项目概述
 
 **MiroFish** 是一款基于多智能体技术的新一代 AI 预测引擎。通过提取现实世界的种子信息（如突发新闻、政策草案、金融信号），自动构建出高保真的平行数字世界。在此空间内，成千上万个具备独立人格、长期记忆与行为逻辑的智能体进行自由交互与社会演化。你可透过「上帝视角」动态注入变量，精准推演未来走向——**让未来在数字沙盘中预演，助决策在百战模拟后胜出**。
@@ -168,13 +194,19 @@ npm run frontend  # 仅启动前端
 # 1. 配置环境变量（同源码部署）
 cp .env.example .env
 
-# 2. 拉取镜像并启动
-docker compose up -d
+# 2. 用本目录代码构建镜像并启动
+docker compose up -d --build
+
+# 停止（数据保留在 backend/uploads）
+docker compose down
 ```
 
-默认会读取根目录下的 `.env`，并映射端口 `3000（前端）/5001（后端）`
+启动后访问 `http://localhost:3000`。共两个容器：
 
-> 在 `docker-compose.yml` 中已通过注释提供加速镜像地址，可按需替换
+- `frontend`：打包后的静态页面 + nginx，把 `/api` 转发给后端，只对外开放 3000 端口
+- `backend`：Python 后端与模拟进程，读取根目录 `.env`，项目数据挂载到 `backend/uploads`，推荐模型缓存在名为 `hf-cache` 的数据卷
+
+> 首次构建需要安装 torch 等依赖；建议给 Docker 分配 8 GB 内存。在 x86 机器上 torch 会带 CUDA 库，镜像会明显更大
 
 ## 📬 更多交流
 

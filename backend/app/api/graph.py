@@ -14,6 +14,7 @@ from zep_cloud import NotFoundError
 from . import graph_bp
 from ..config import Config
 from ..services.ontology_generator import OntologyGenerator
+from ..services.persona_synthesizer import PersonaSynthesizer, document_title
 from ..services.graph_builder import BatchSubmission, GraphBuilderService
 from ..services.text_processor import TextProcessor
 from ..utils.file_parser import FileParser
@@ -351,6 +352,27 @@ def generate_ontology():
                 "error": t('api.noDocProcessed')
             }), 400
         
+        # 产品材料里通常没有会反馈的用户（论文里也没有委员会），先生成角色设定，放在最前面以便本体分析一定能看到
+        logger.info("调用 LLM 生成角色设定...")
+        persona_document = PersonaSynthesizer().synthesize(
+            document_texts=document_texts,
+            simulation_requirement=simulation_requirement,
+            additional_context=additional_context or None,
+        )
+        document_texts.insert(0, persona_document)
+        persona_title = document_title()
+        all_text = f"\n\n=== {persona_title} ===\n{persona_document}" + all_text
+        persona_filename = f"{persona_title}.md"
+        persona_path = os.path.join(ProjectManager._get_project_files_dir(project.project_id), persona_filename)
+        os.makedirs(os.path.dirname(persona_path), exist_ok=True)
+        with open(persona_path, "w", encoding="utf-8") as f:
+            f.write(persona_document)
+        project.files.append({
+            "filename": persona_filename,
+            "size": len(persona_document.encode("utf-8")),
+            "generated": True,
+        })
+        
         # 保存提取的文本
         project.total_text_length = len(all_text)
         ProjectManager.save_extracted_text(project.project_id, all_text)
@@ -484,7 +506,7 @@ def _build_graph_impl():
         
         # 检查配置
         errors = []
-        if not Config.ZEP_API_KEY:
+        if not Config.graph_configured():
             errors.append(t('api.zepApiKeyMissing'))
         if errors:
             logger.error(f"配置错误: {errors}")
@@ -882,7 +904,7 @@ def get_graph_data(graph_id: str):
     获取图谱数据（节点和边）
     """
     try:
-        if not Config.ZEP_API_KEY:
+        if not Config.graph_configured():
             return jsonify({
                 "success": False,
                 "error": t('api.zepApiKeyMissing')
@@ -910,7 +932,7 @@ def delete_graph(graph_id: str):
     删除Zep图谱
     """
     try:
-        if not Config.ZEP_API_KEY:
+        if not Config.graph_configured():
             return jsonify({
                 "success": False,
                 "error": t('api.zepApiKeyMissing')

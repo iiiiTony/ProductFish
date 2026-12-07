@@ -50,6 +50,18 @@ else:
 import re
 
 
+
+def simulation_start_minutes(config):
+    """模拟时钟的起点（分钟）：time_config.start_hour，否则取最早有 Agent 活跃的小时。
+
+    从 0 点开始时，短模拟会整段落在无人活跃的凌晨，每一轮都被跳过。
+    """
+    start_hour = config.get("time_config", {}).get("start_hour")
+    if start_hour is None:
+        hours = [h for cfg in config.get("agent_configs", []) for h in cfg.get("active_hours", [])]
+        start_hour = min(hours) if hours else 0
+    return int(start_hour) % 24 * 60
+
 class UnicodeFormatter(logging.Formatter):
     """自定义格式化器，将 Unicode 转义序列转换为可读字符"""
     
@@ -593,7 +605,7 @@ class TwitterSimulationRunner:
             agent_graph=self.agent_graph,
             platform=oasis.DefaultPlatformType.TWITTER,
             database_path=db_path,
-            semaphore=30,  # 限制最大并发 LLM 请求数，防止 API 过载
+            semaphore=int(os.environ.get("LLM_MAX_CONCURRENCY", "30")),  # 限制最大并发 LLM 请求数，防止 API 过载
         )
         
         await self.env.reset()
@@ -632,7 +644,7 @@ class TwitterSimulationRunner:
         
         for round_num in range(total_rounds):
             # 计算当前模拟时间
-            simulated_minutes = round_num * minutes_per_round
+            simulated_minutes = simulation_start_minutes(self.config) + round_num * minutes_per_round
             simulated_hour = (simulated_minutes // 60) % 24
             simulated_day = simulated_minutes // (60 * 24) + 1
             

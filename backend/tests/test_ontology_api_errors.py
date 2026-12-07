@@ -17,6 +17,11 @@ def _post_ontology(client):
     )
 
 
+class StubPersonaSynthesizer:
+    def synthesize(self, **kwargs):
+        return "# Personas\n\nZhang Wei is an early adopter.\n"
+
+
 def test_ontology_api_returns_safe_truncation_error_and_failed_project(
     tmp_path,
     monkeypatch,
@@ -30,6 +35,7 @@ def test_ontology_api_returns_safe_truncation_error_and_failed_project(
 
     monkeypatch.setattr(ProjectManager, "PROJECTS_DIR", str(tmp_path))
     monkeypatch.setattr(graph_api, "OntologyGenerator", FailingGenerator)
+    monkeypatch.setattr(graph_api, "PersonaSynthesizer", StubPersonaSynthesizer)
 
     app = create_app()
     app.config.update(TESTING=True)
@@ -58,6 +64,7 @@ def test_ontology_api_does_not_expose_provider_error_body(tmp_path, monkeypatch)
 
     monkeypatch.setattr(ProjectManager, "PROJECTS_DIR", str(tmp_path))
     monkeypatch.setattr(graph_api, "OntologyGenerator", FailingGenerator)
+    monkeypatch.setattr(graph_api, "PersonaSynthesizer", StubPersonaSynthesizer)
 
     app = create_app()
     app.config.update(TESTING=True)

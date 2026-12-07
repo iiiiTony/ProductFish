@@ -32,14 +32,42 @@ class Config:
     # Zep配置
     ZEP_API_KEY = os.environ.get('ZEP_API_KEY')
     
+    # 图谱后端：local（本地 SQLite，默认）或 zep（Zep Cloud）
+    GRAPH_BACKEND = os.environ.get('GRAPH_BACKEND', 'local').strip().lower()
+    # 本地后端的实体抽取范围：persona（只抽取自动生成的角色设定，默认）或 all（全部材料）
+    LOCAL_GRAPH_EXTRACT = os.environ.get('LOCAL_GRAPH_EXTRACT', 'persona').strip().lower()
+    
     # 文件上传配置
     MAX_CONTENT_LENGTH = 50 * 1024 * 1024  # 50MB
     UPLOAD_FOLDER = os.path.join(os.path.dirname(__file__), '../uploads')
-    ALLOWED_EXTENSIONS = {'pdf', 'md', 'txt', 'markdown'}
+    ALLOWED_EXTENSIONS = {'pdf', 'md', 'txt', 'markdown', 'docx'}
     
     # 文本处理配置
     DEFAULT_CHUNK_SIZE = 500  # 默认切块大小
     DEFAULT_CHUNK_OVERLAP = 50  # 默认重叠大小
+    
+    # 模拟场景：product（产品发布反馈）或 defense（学位论文答辩预演）
+    SCENARIO = os.environ.get('PRODUCTFISH_SCENARIO', 'product').strip().lower()
+    
+    # 目标用户群像配置（产品反馈模拟）
+    PRODUCT_PERSONA_COUNT = int(os.environ.get('PRODUCT_PERSONA_COUNT', '24'))
+    PRODUCT_REVIEWER_COUNT = int(os.environ.get('PRODUCT_REVIEWER_COUNT', '3'))
+    
+    # 答辩委员会配置（答辩预演）
+    DEFENSE_COMMITTEE_SIZE = int(os.environ.get('DEFENSE_COMMITTEE_SIZE', '5'))
+    DEFENSE_REVIEWER_COUNT = int(os.environ.get('DEFENSE_REVIEWER_COUNT', '2'))
+    
+    @classmethod
+    def uses_local_graph(cls) -> bool:
+        return cls.GRAPH_BACKEND == 'local'
+    
+    @classmethod
+    def graph_configured(cls) -> bool:
+        return cls.uses_local_graph() or bool(cls.ZEP_API_KEY)
+    
+    @classmethod
+    def is_defense(cls) -> bool:
+        return cls.SCENARIO == 'defense'
     
     # OASIS模拟配置
     OASIS_DEFAULT_MAX_ROUNDS = int(os.environ.get('OASIS_DEFAULT_MAX_ROUNDS', '10'))
@@ -66,8 +94,14 @@ class Config:
         errors: list[str] = []
         if not cls.LLM_API_KEY:
             errors.append("LLM_API_KEY 未配置")
-        if not cls.ZEP_API_KEY:
-            errors.append("ZEP_API_KEY 未配置")
+        if cls.GRAPH_BACKEND not in ("local", "zep"):
+            errors.append("GRAPH_BACKEND 只能是 local 或 zep")
+        if cls.LOCAL_GRAPH_EXTRACT not in ("persona", "all"):
+            errors.append("LOCAL_GRAPH_EXTRACT 只能是 persona 或 all")
+        if not cls.graph_configured():
+            errors.append("ZEP_API_KEY 未配置（GRAPH_BACKEND=zep 时必填）")
+        if cls.SCENARIO not in ("product", "defense"):
+            errors.append("PRODUCTFISH_SCENARIO 只能是 product 或 defense")
         if os.environ.get("ZEP_API_URL"):
             errors.append("ZEP_API_URL 不受支持；MiroFish 仅连接 Zep Cloud")
         if cls.DEBUG:

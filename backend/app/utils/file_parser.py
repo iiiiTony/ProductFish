@@ -61,7 +61,7 @@ def _read_text_with_fallback(file_path: str) -> str:
 class FileParser:
     """文件解析器"""
     
-    SUPPORTED_EXTENSIONS = {'.pdf', '.md', '.markdown', '.txt'}
+    SUPPORTED_EXTENSIONS = {'.pdf', '.md', '.markdown', '.txt', '.docx'}
     
     @classmethod
     def is_supported(cls, file_path: str) -> bool:
@@ -104,6 +104,8 @@ class FileParser:
             return cls._extract_from_md(file_path)
         elif suffix == '.txt':
             return cls._extract_from_txt(file_path)
+        elif suffix == '.docx':
+            return cls._extract_from_docx(file_path)
         
         raise ValueError(f"无法处理的文件格式: {suffix}")
     
@@ -124,6 +126,49 @@ class FileParser:
         
         return "\n\n".join(text_parts)
     
+    @staticmethod
+    def _extract_from_docx(file_path: str) -> str:
+        """从 Word (.docx) 提取正文段落和表格，表格按行输出，单元格以 | 分隔"""
+        import zipfile
+        import xml.etree.ElementTree as ET
+
+        w = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
+
+        def paragraph_text(p) -> str:
+            parts = []
+            for node in p.iter():
+                if node.tag == f"{w}t" and node.text:
+                    parts.append(node.text)
+                elif node.tag == f"{w}tab":
+                    parts.append("\t")
+                elif node.tag in (f"{w}br", f"{w}cr"):
+                    parts.append("\n")
+            return "".join(parts).strip()
+
+        try:
+            with zipfile.ZipFile(file_path) as archive:
+                root = ET.fromstring(archive.read("word/document.xml"))
+        except (zipfile.BadZipFile, KeyError) as error:
+            raise ValueError("无法读取 Word 文件，请确认是 .docx 格式（旧版 .doc 请先另存为 .docx）") from error
+
+        body = root.find(f"{w}body")
+        lines = []
+        for block in body if body is not None else []:
+            if block.tag == f"{w}p":
+                text = paragraph_text(block)
+                if text:
+                    lines.append(text)
+            elif block.tag == f"{w}tbl":
+                for row in block.iter(f"{w}tr"):
+                    cells = [
+                        " ".join(filter(None, (paragraph_text(p) for p in cell.iter(f"{w}p"))))
+                        for cell in row.iter(f"{w}tc")
+                    ]
+                    if any(cells):
+                        lines.append(" | ".join(cells))
+                lines.append("")
+        return "\n".join(lines).strip()
+
     @staticmethod
     def _extract_from_md(file_path: str) -> str:
         """从Markdown提取文本，支持自动编码检测"""

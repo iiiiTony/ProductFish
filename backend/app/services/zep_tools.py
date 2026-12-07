@@ -29,6 +29,39 @@ from ..utils.zep import (
 logger = get_logger('mirofish.zep_tools')
 
 
+
+PRODUCT_SELECTION_RULES = """3. 选择多样化的视角：覆盖不同用户分群，并同时包含满意、不满意和观望的用户，必要时加入测评者或品牌官方
+4. 优先选择与采访主题直接相关的用户"""
+DEFENSE_SELECTION_RULES = """3. 选择多样化的视角：覆盖答辩主席、方法专家、领域专家和外审专家，同时包含认可、存疑和严格挑剔的委员，必要时加入答辩人
+4. 优先选择与采访主题直接相关的委员"""
+
+PRODUCT_QUESTION_INTRO = """你是一名资深用户研究员。根据采访需求，生成3-5个深度用户访谈问题。
+
+问题要求：
+1. 开放性问题，鼓励受访者讲具体经历和理由，避免引导性提问
+2. 针对不同用户分群可能有不同答案
+3. 涵盖使用场景、购买/不购买理由、最满意和最不满意的地方、与竞品的对比、是否会推荐等维度"""
+DEFENSE_QUESTION_INTRO = """你是一名答辩秘书。根据采访需求，向答辩委员会成员生成3-5个问题，了解他们对论文的真实判断。
+
+问题要求：
+1. 开放性问题，请委员讲出具体理由并指明章节或分析，避免引导性提问
+2. 针对不同角色的委员可能有不同答案
+3. 涵盖最担心的问题、会追问的地方、认为必须修改的内容、论文的主要贡献、是否同意通过等维度"""
+
+PRODUCT_SUMMARY_INTRO = """你是一名资深用户研究员。请根据多位受访用户的回答，生成一份用户访谈摘要。
+
+摘要要求：
+1. 按用户分群提炼主要观点
+2. 指出共识和分歧，区分普遍反馈和个别意见"""
+DEFENSE_SUMMARY_INTRO = """你是一名答辩秘书。请根据多位委员的回答，生成一份委员意见摘要。
+
+摘要要求：
+1. 按委员角色提炼主要意见，标明每条意见针对的章节或分析
+2. 指出委员会的共识和分歧，区分多数意见和个别意见"""
+
+PRODUCT_FALLBACK_QUESTIONS = ["什么因素会让您购买或放弃这款产品？", "如果只能改进一点，您希望产品先改什么？"]
+DEFENSE_FALLBACK_QUESTIONS = ["您认为这篇论文最薄弱的地方是什么？", "答辩前作者最需要补充或修改的是什么？"]
+
 @dataclass
 class SearchResult:
     """搜索结果"""
@@ -429,7 +462,7 @@ class ZepToolsService:
     
     def __init__(self, api_key: Optional[str] = None, llm_client: Optional[LLMClient] = None):
         self.api_key = api_key or Config.ZEP_API_KEY
-        if not self.api_key:
+        if not self.api_key and not Config.uses_local_graph():
             raise ValueError("ZEP_API_KEY 未配置")
         
         self.client = get_zep_client(self.api_key)
@@ -1102,8 +1135,8 @@ class ZepToolsService:
         system_prompt = """你是一个专业的问题分析专家。你的任务是将一个复杂问题分解为多个可以在模拟世界中独立观察的子问题。
 
 要求：
-1. 每个子问题应该足够具体，可以在模拟世界中找到相关的Agent行为或事件
-2. 子问题应该覆盖原问题的不同维度（如：谁、什么、为什么、怎么样、何时、何地）
+1. 每个子问题应该足够具体，可以在模拟社区中找到相关的用户反馈、Agent行为或讨论
+2. 子问题应该覆盖原问题的不同维度（如：哪些用户分群、反馈了什么、为什么、对购买和推荐意愿的影响、如何传播）
 3. 子问题应该与模拟场景相关
 4. 返回JSON格式：{"sub_queries": ["子问题1", "子问题2", ...]}"""
 
@@ -1155,7 +1188,7 @@ class ZepToolsService:
         2. 获取所有边（包括已过期/失效的）
         3. 分类整理当前有效和历史信息
         
-        这个工具适用于需要了解事件全貌、追踪演变过程的场景。
+        这个工具适用于需要了解发布后反馈全貌、追踪口碑演变过程的场景。
         
         Args:
             graph_id: 图谱ID
@@ -1288,13 +1321,13 @@ class ZepToolsService:
         【重要】此功能需要模拟环境处于运行状态（OASIS环境未关闭）
         
         【使用场景】
-        - 需要从不同角色视角了解事件看法
+        - 需要从不同用户分群视角了解对产品的看法
         - 需要收集多方意见和观点
         - 需要获取模拟Agent的真实回答（非LLM模拟）
         
         Args:
             simulation_id: 模拟ID（用于定位人设文件和调用采访API）
-            interview_requirement: 采访需求描述（非结构化，如"了解学生对事件的看法"）
+            interview_requirement: 采访需求描述（非结构化，如"了解价格敏感用户为什么不买"）
             simulation_requirement: 模拟需求背景（可选）
             max_agents: 最多采访的Agent数量
             custom_questions: 自定义采访问题（可选，若不提供则自动生成）
@@ -1580,14 +1613,13 @@ class ZepToolsService:
 选择标准：
 1. Agent的身份/职业与采访主题相关
 2. Agent可能持有独特或有价值的观点
-3. 选择多样化的视角（如：支持方、反对方、中立方、专业人士等）
-4. 优先选择与事件直接相关的角色
+__DIVERSITY__
 
 返回JSON格式：
 {
     "selected_indices": [选中Agent的索引列表],
     "reasoning": "选择理由说明"
-}"""
+}""".replace("__DIVERSITY__", DEFENSE_SELECTION_RULES if Config.is_defense() else PRODUCT_SELECTION_RULES)
 
         user_prompt = f"""采访需求：
 {interview_requirement}
@@ -1639,12 +1671,8 @@ class ZepToolsService:
         
         agent_roles = [a.get("profession", "未知") for a in selected_agents]
         
-        system_prompt = """你是一个专业的记者/采访者。根据采访需求，生成3-5个深度采访问题。
-
-问题要求：
-1. 开放性问题，鼓励详细回答
-2. 针对不同角色可能有不同答案
-3. 涵盖事实、观点、感受等多个维度
+        system_prompt = DEFENSE_QUESTION_INTRO if Config.is_defense() else PRODUCT_QUESTION_INTRO
+        system_prompt += """
 4. 语言自然，像真实采访一样
 5. 每个问题控制在50字以内，简洁明了
 6. 直接提问，不要包含背景说明或前缀
@@ -1673,9 +1701,8 @@ class ZepToolsService:
         except Exception as e:
             logger.warning(t("console.generateInterviewQuestionsFailed", error=e))
             return [
-                f"关于{interview_requirement}，您的观点是什么？",
-                "这件事对您或您所代表的群体有什么影响？",
-                "您认为应该如何解决或改进这个问题？"
+                f"关于{interview_requirement}，您的真实看法是什么？",
+                *(DEFENSE_FALLBACK_QUESTIONS if Config.is_defense() else PRODUCT_FALLBACK_QUESTIONS)
             ]
     
     def _generate_interview_summary(
@@ -1694,11 +1721,8 @@ class ZepToolsService:
             interview_texts.append(f"【{interview.agent_name}（{interview.agent_role}）】\n{interview.response[:500]}")
         
         quote_instruction = "引用受访者原话时使用中文引号「」" if get_locale() == 'zh' else 'Use quotation marks "" when quoting interviewees'
-        system_prompt = f"""你是一个专业的新闻编辑。请根据多位受访者的回答，生成一份采访摘要。
-
-摘要要求：
-1. 提炼各方主要观点
-2. 指出观点的共识和分歧
+        summary_intro = DEFENSE_SUMMARY_INTRO if Config.is_defense() else PRODUCT_SUMMARY_INTRO
+        system_prompt = summary_intro + f"""
 3. 突出有价值的引言
 4. 客观中立，不偏袒任何一方
 5. 控制在1000字内

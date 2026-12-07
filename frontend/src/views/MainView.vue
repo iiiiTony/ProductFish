@@ -3,7 +3,7 @@
     <!-- Header -->
     <header class="app-header">
       <div class="header-left">
-        <div class="brand" @click="router.push('/')">MIROFISH</div>
+        <div class="brand" @click="router.push('/')">PRODUCTFISH</div>
       </div>
       
       <div class="header-center">
@@ -59,7 +59,9 @@
           :buildProgress="buildProgress"
           :graphData="graphData"
           :systemLogs="systemLogs"
+          :buildError="currentPhase === 1 ? error : ''"
           @next-step="handleNextStep"
+          @retry-build="retryBuild"
         />
         <!-- Step 2: 环境搭建 -->
         <Step2EnvSetup
@@ -268,8 +270,18 @@ const updatePhaseByStatus = (status) => {
     case 'ontology_generated': currentPhase.value = 0; break;
     case 'graph_building': currentPhase.value = 1; break;
     case 'graph_completed': currentPhase.value = 2; break;
-    case 'failed': error.value = 'Project failed'; break;
+    case 'failed':
+      // 本体已生成说明失败发生在图谱构建，停在第 2 步以便重试
+      if (projectData.value?.ontology) currentPhase.value = 1
+      error.value = projectData.value?.error || 'Project failed'
+      break;
   }
+}
+
+const retryBuild = async () => {
+  error.value = ''
+  addLog('Retrying graph build...')
+  await startBuildGraph()
 }
 
 const startBuildGraph = async () => {
@@ -359,12 +371,42 @@ const pollTaskStatus = async (taskId) => {
         }
       } else if (task.status === 'failed') {
         stopPolling()
-        error.value = task.error
+        // task.error 是完整堆栈，卡片上只显示一句话的原因
+        error.value = task.message || task.error
         addLog(`Graph build task failed: ${task.error}`)
       }
     }
   } catch (e) {
     console.error(e)
+    // 任务只保存在后端内存中，后端重启后会 404；停止轮询并按项目状态显示失败与重试
+    if (e.response?.status === 404) {
+      stopPolling()
+      addLog('Graph build task no longer exists (backend restarted); reloading project status...')
+      await refreshProjectAfterLostTask()
+    }
+  }
+}
+
+const refreshProjectAfterLostTask = async () => {
+  try {
+    // 后端能续上已提交的批次时会返回新任务；不能时把项目标记为失败（返回 409 属预期）
+    const resumed = await buildGraph({ project_id: currentProjectId.value }).catch(() => null)
+    if (resumed?.success && resumed.data?.task_id && !resumed.data.reused) {
+      addLog(`Graph build resumed. Task ID: ${resumed.data.task_id}`)
+      startPollingTask(resumed.data.task_id)
+      return
+    }
+    const res = await getProject(currentProjectId.value)
+    if (res.success) {
+      projectData.value = res.data
+      updatePhaseByStatus(res.data.status)
+      if (res.data.status === 'graph_completed' && res.data.graph_id) {
+        currentPhase.value = 2
+        await loadGraph(res.data.graph_id)
+      }
+    }
+  } catch (err) {
+    error.value = err.message
   }
 }
 

@@ -49,6 +49,44 @@ CHINA_TIMEZONE_CONFIG = {
 }
 
 
+
+PRODUCT_EVENT_TASK = """## 任务
+请生成发布事件配置JSON：
+- 提取用户最可能讨论的话题关键词（功能、价格、体验、对比竞品等）
+- 描述你预期的反馈发展方向，并指出最需要观察的分歧点
+- 设计初始帖子内容，**每个帖子必须指定 poster_type（发布者类型）**
+  - 第1条必须是品牌官方的发布公告，只陈述产品材料中确有的卖点、价格和上市信息，不要夸大
+  - 可以加入1-2条测评者的首发体验或媒体报道
+  - 可以加入1-2条代表用户的第一反应，其中至少一条带有疑问或顾虑
+  - 内容必须来自产品材料，不要虚构材料中没有的功能、价格或数据
+
+**重要**: poster_type 必须从上面的"可用实体类型"中选择，这样初始帖子才能分配给合适的 Agent 发布。
+例如：发布公告由 Brand 类型发布，测评由 TechReviewer 发布，新闻由 MediaOutlet 发布，用户反应由对应的用户类型发布。"""
+
+DEFENSE_EVENT_TASK = """## 任务
+请生成答辩事件配置JSON：
+- 提取委员最可能追问的议题关键词（研究设计、识别策略、变量测度、样本、机制、稳健性、贡献、外推、写作规范等）
+- 描述你预期的讨论发展方向，并指出委员之间最可能出现分歧的地方
+- 设计初始帖子内容，**每个帖子必须指定 poster_type（发布者类型）**
+  - 第1条必须是答辩人的论文陈述，概括研究问题、数据、方法和主要结论，只陈述论文中确有的内容
+  - 可以加入1-2条外审专家的书面评阅意见
+  - 可以加入1条答辩主席的开场或第一个问题
+  - 内容必须来自论文，不要虚构论文中没有的分析、数据或结论
+
+**重要**: poster_type 必须从上面的"可用实体类型"中选择，这样初始帖子才能分配给合适的 Agent 发布。
+例如：论文陈述由 Candidate 类型发布，评阅意见由 ExternalReviewer 发布，开场由 CommitteeChair 发布。"""
+
+PRODUCT_ACTIVITY_RULES = """- **品牌官方**（Brand）：活跃度中(0.3-0.5)，工作时间和发布当晚活动，回应用户较快(10-60分钟)，影响力高(2.5-3.0)，sentiment_bias 偏正面
+- **竞品官方**（Competitor）：活跃度低(0.1-0.3)，影响力中高(1.5-2.5)
+- **测评者/媒体**（TechReviewer/MediaOutlet）：活跃度中(0.4-0.6)，全天活动(8-23)，响应快(5-30分钟)，影响力高(2.0-2.5)
+- **用户**（各用户分群/Person）：活跃度中高(0.5-0.9)，主要午休和晚间活动，响应快(1-15分钟)，影响力低(0.8-1.2)
+- **stance 与 sentiment_bias 必须与人设的初始态度一致**：热情→supportive 正值；怀疑/抵触→opposing 负值；观望→neutral/observer 接近0。不要让所有用户都是 supportive"""
+
+DEFENSE_ACTIVITY_RULES = """- **答辩人**（Candidate）：活跃度高(0.7-0.9)，工作时间活动，回应委员很快(1-10分钟)，影响力中(1.5)，stance 为 supportive
+- **答辩主席**（CommitteeChair）：活跃度中(0.4-0.6)，工作时间(9-18)活动，影响力最高(3.0)
+- **委员和外审专家**：活跃度中高(0.5-0.8)，工作时间(9-18)活动，响应快(5-30分钟)，影响力高(2.0-2.5)
+- **stance 与 sentiment_bias 必须与人设的初始态度一致**：认可→supportive 正值；存疑/严格挑剔→opposing 负值；基本认可但有保留→neutral 接近0。不要让所有委员都是 supportive"""
+
 @dataclass
 class AgentActivityConfig:
     """单个Agent的活动配置"""
@@ -542,14 +580,19 @@ class SimulationConfigGenerator:
         # 计算最大允许值（80%的agent数）
         max_agents_allowed = max(1, int(num_entities * 0.9))
         
+        scenario_hint = (
+            "\n## 场景说明\n这是学位论文答辩预演：模拟从外审意见公开到答辩结束的讨论，total_simulation_hours 取 8-24 小时，"
+            "minutes_per_round 取 30-60 分钟，委员主要在工作时间（9-18点）活跃，peak_hours 设在答辩举行的时段。\n"
+            if Config.is_defense() else ""
+        )
         prompt = f"""基于以下模拟需求，生成时间模拟配置。
 
 {context_truncated}
-
+{scenario_hint}
 ## 任务
 请生成时间配置JSON。
 
-### 基本原则（仅供参考，需根据具体事件和参与群体灵活调整）：
+### 基本原则（仅供参考，需根据产品品类和目标用户群体灵活调整）：
 - 请根据模拟场景推断目标用户群体所在时区和作息习惯，以下为东八区(UTC+8)的参考示例
 - 凌晨0-5点几乎无人活动（活跃度系数0.05）
 - 早上6-8点逐渐活跃（活跃度系数0.4）
@@ -557,9 +600,9 @@ class SimulationConfigGenerator:
 - 晚间19-22点是高峰期（活跃度系数1.5）
 - 23点后活跃度下降（活跃度系数0.5）
 - 一般规律：凌晨低活跃、早间渐增、工作时段中等、晚间高峰
-- **重要**：以下示例值仅供参考，你需要根据事件性质、参与群体特点来调整具体时段
-  - 例如：学生群体高峰可能是21-23点；媒体全天活跃；官方机构只在工作时间
-  - 例如：突发热点可能导致深夜也有讨论，off_peak_hours 可适当缩短
+- **重要**：以下示例值仅供参考，你需要根据产品品类、目标用户群体特点来调整具体时段
+  - 例如：学生和年轻用户高峰可能是21-23点；职场用户午休和晚间活跃；品牌官方账号主要在工作时间
+  - 例如：发布会当晚和首批开箱期讨论集中，off_peak_hours 可适当缩短
 
 ### 返回JSON格式（不要markdown）
 
@@ -573,21 +616,21 @@ class SimulationConfigGenerator:
     "off_peak_hours": [0, 1, 2, 3, 4, 5],
     "morning_hours": [6, 7, 8],
     "work_hours": [9, 10, 11, 12, 13, 14, 15, 16, 17, 18],
-    "reasoning": "针对该事件的时间配置说明"
+    "reasoning": "针对本次产品发布的时间配置说明"
 }}
 
 字段说明：
-- total_simulation_hours (int): 模拟总时长，24-168小时，突发事件短、持续话题长
+- total_simulation_hours (int): 模拟总时长，24-168小时，覆盖发布后首批体验和口碑发酵期，一般 72-168 小时
 - minutes_per_round (int): 每轮时长，30-120分钟，建议60分钟
 - agents_per_hour_min (int): 每小时最少激活Agent数（取值范围: 1-{max_agents_allowed}）
 - agents_per_hour_max (int): 每小时最多激活Agent数（取值范围: 1-{max_agents_allowed}）
-- peak_hours (int数组): 高峰时段，根据事件参与群体调整
+- peak_hours (int数组): 高峰时段，根据目标用户群体调整
 - off_peak_hours (int数组): 低谷时段，通常深夜凌晨
 - morning_hours (int数组): 早间时段
 - work_hours (int数组): 工作时段
 - reasoning (string): 简要说明为什么这样配置"""
 
-        system_prompt = "你是社交媒体模拟专家。返回纯JSON格式，时间配置需符合模拟场景中目标用户群体的作息习惯。"
+        system_prompt = "你是产品发布与用户社区运营专家。返回纯JSON格式，时间配置需符合模拟场景中目标用户群体的作息习惯。"
         system_prompt = f"{system_prompt}\n\n{get_language_instruction()}"
 
         try:
@@ -675,7 +718,8 @@ class SimulationConfigGenerator:
         # 使用配置的上下文截断长度
         context_truncated = context[:self.EVENT_CONFIG_CONTEXT_LENGTH]
         
-        prompt = f"""基于以下模拟需求，生成事件配置。
+        scenario_name, task = ("答辩预演", DEFENSE_EVENT_TASK) if Config.is_defense() else ("产品发布", PRODUCT_EVENT_TASK)
+        prompt = f"""基于以下{scenario_name}模拟需求，生成事件配置。
 
 模拟需求: {simulation_requirement}
 
@@ -684,19 +728,11 @@ class SimulationConfigGenerator:
 ## 可用实体类型及示例
 {type_info}
 
-## 任务
-请生成事件配置JSON：
-- 提取热点话题关键词
-- 描述舆论发展方向
-- 设计初始帖子内容，**每个帖子必须指定 poster_type（发布者类型）**
-
-**重要**: poster_type 必须从上面的"可用实体类型"中选择，这样初始帖子才能分配给合适的 Agent 发布。
-例如：官方声明应由 Official/University 类型发布，新闻由 MediaOutlet 发布，学生观点由 Student 发布。
-
+{task}
 返回JSON格式（不要markdown）：
 {{
     "hot_topics": ["关键词1", "关键词2", ...],
-    "narrative_direction": "<舆论发展方向描述>",
+    "narrative_direction": "<反馈发展方向描述>",
     "initial_posts": [
         {{"content": "帖子内容", "poster_type": "实体类型（必须从可用类型中选择）"}},
         ...
@@ -704,7 +740,9 @@ class SimulationConfigGenerator:
     "reasoning": "<简要说明>"
 }}"""
 
-        system_prompt = "你是舆论分析专家。返回纯JSON格式。注意 poster_type 必须精确匹配可用实体类型。"
+        system_prompt = (
+            "你是熟悉研究生答辩流程的资深教授。" if Config.is_defense() else "你是产品发布与用户反馈分析专家。"
+        ) + "返回纯JSON格式。注意 poster_type 必须精确匹配可用实体类型。"
         system_prompt = f"{system_prompt}\n\n{get_language_instruction()}\nIMPORTANT: The 'poster_type' field value MUST be in English PascalCase exactly matching the available entity types. Only 'content', 'narrative_direction', 'hot_topics' and 'reasoning' fields should use the specified language."
 
         try:
@@ -758,6 +796,14 @@ class SimulationConfigGenerator:
             "alumni": ["alumni", "person"],
             "organization": ["organization", "ngo", "company", "group"],
             "person": ["person", "student", "alumni"],
+            "brand": ["brand", "company", "organization"],
+            "company": ["company", "brand", "organization"],
+            "techreviewer": ["techreviewer", "reviewer", "influencer", "mediaoutlet"],
+            "reviewer": ["reviewer", "techreviewer", "influencer"],
+            "competitor": ["competitor", "company"],
+            "candidate": ["candidate", "student", "person"],
+            "committeechair": ["committeechair", "chair", "committeemember"],
+            "externalreviewer": ["externalreviewer", "reviewer", "committeemember"],
         }
         
         # 记录每种类型已使用的 agent 索引，避免重复使用同一个 agent
@@ -832,7 +878,8 @@ class SimulationConfigGenerator:
                 "summary": e.summary[:summary_len] if e.summary else ""
             })
         
-        prompt = f"""基于以下信息，为每个实体生成社交媒体活动配置。
+        activity_rules = DEFENSE_ACTIVITY_RULES if Config.is_defense() else PRODUCT_ACTIVITY_RULES
+        prompt = f"""基于以下信息，为每个实体生成{'答辩预演中的讨论' if Config.is_defense() else '产品发布后的社区'}活动配置。
 
 模拟需求: {simulation_requirement}
 
@@ -844,10 +891,7 @@ class SimulationConfigGenerator:
 ## 任务
 为每个实体生成活动配置，注意：
 - **时间符合目标用户群体作息**：以下为参考（东八区），请根据模拟场景调整
-- **官方机构**（University/GovernmentAgency）：活跃度低(0.1-0.3)，工作时间(9-17)活动，响应慢(60-240分钟)，影响力高(2.5-3.0)
-- **媒体**（MediaOutlet）：活跃度中(0.4-0.6)，全天活动(8-23)，响应快(5-30分钟)，影响力高(2.0-2.5)
-- **个人**（Student/Person/Alumni）：活跃度高(0.6-0.9)，主要晚间活动(18-23)，响应快(1-15分钟)，影响力低(0.8-1.2)
-- **公众人物/专家**：活跃度中(0.4-0.6)，影响力中高(1.5-2.0)
+{activity_rules}
 
 返回JSON格式（不要markdown）：
 {{
@@ -868,7 +912,7 @@ class SimulationConfigGenerator:
     ]
 }}"""
 
-        system_prompt = "你是社交媒体行为分析专家。返回纯JSON，配置需符合模拟场景中目标用户群体的作息习惯。"
+        system_prompt = "你是用户行为与社区运营分析专家。返回纯JSON，配置需符合模拟场景中目标用户群体的作息习惯。"
         system_prompt = f"{system_prompt}\n\n{get_language_instruction()}\nIMPORTANT: The 'stance' field value MUST be one of the English strings: 'supportive', 'opposing', 'neutral', 'observer'. All JSON field names and numeric values must remain unchanged. Only natural language text fields should use the specified language."
 
         try:
@@ -911,7 +955,72 @@ class SimulationConfigGenerator:
         """基于规则生成单个Agent配置（中国人作息）"""
         entity_type = (entity.get_entity_type() or "Unknown").lower()
         
-        if entity_type in ["university", "governmentagency", "ngo"]:
+        if "brand" in entity_type:
+            # 品牌官方：发布方，回应及时，影响力高
+            return {
+                "activity_level": 0.4,
+                "posts_per_hour": 0.3,
+                "comments_per_hour": 0.6,
+                "active_hours": list(range(9, 23)),
+                "response_delay_min": 10,
+                "response_delay_max": 60,
+                "sentiment_bias": 0.5,
+                "stance": "supportive",
+                "influence_weight": 3.0
+            }
+        elif "competitor" in entity_type and "user" not in entity_type:
+            # 竞品官方：低频观察，偶尔对比
+            return {
+                "activity_level": 0.2,
+                "posts_per_hour": 0.1,
+                "comments_per_hour": 0.1,
+                "active_hours": list(range(9, 21)),
+                "response_delay_min": 60,
+                "response_delay_max": 240,
+                "sentiment_bias": -0.2,
+                "stance": "observer",
+                "influence_weight": 2.0
+            }
+        elif "reviewer" in entity_type or "influencer" in entity_type:
+            # 测评者/意见领袖：全天活跃，影响力高
+            return {
+                "activity_level": 0.5,
+                "posts_per_hour": 0.5,
+                "comments_per_hour": 0.5,
+                "active_hours": list(range(8, 24)),
+                "response_delay_min": 5,
+                "response_delay_max": 30,
+                "sentiment_bias": 0.0,
+                "stance": "neutral",
+                "influence_weight": 2.2
+            }
+        elif Config.is_defense() and "candidate" in entity_type:
+            # 答辩人：工作时间在线，及时回应委员
+            return {
+                "activity_level": 0.8,
+                "posts_per_hour": 0.4,
+                "comments_per_hour": 1.5,
+                "active_hours": list(range(9, 19)),
+                "response_delay_min": 1,
+                "response_delay_max": 10,
+                "sentiment_bias": 0.3,
+                "stance": "supportive",
+                "influence_weight": 1.5
+            }
+        elif Config.is_defense() and any(k in entity_type for k in ("chair", "committee", "expert")):
+            # 答辩委员：工作时间活动，影响力高
+            return {
+                "activity_level": 0.6,
+                "posts_per_hour": 0.3,
+                "comments_per_hour": 0.8,
+                "active_hours": list(range(9, 19)),
+                "response_delay_min": 5,
+                "response_delay_max": 30,
+                "sentiment_bias": -0.1,
+                "stance": "neutral",
+                "influence_weight": 3.0 if "chair" in entity_type else 2.2
+            }
+        elif entity_type in ["university", "governmentagency", "ngo"]:
             # 官方机构：工作时间活动，低频率，高影响力
             return {
                 "activity_level": 0.2,

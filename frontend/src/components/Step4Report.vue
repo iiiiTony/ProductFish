@@ -375,21 +375,18 @@
     </div>
 
     <!-- Bottom Console Logs -->
-    <div class="console-logs">
-      <div class="log-header">
-        <span class="log-title">CONSOLE OUTPUT</span>
-        <span class="log-id">{{ reportId || 'NO_REPORT' }}</span>
-      </div>
+    <LogPanel title="CONSOLE OUTPUT" :id="reportId || 'NO_REPORT'">
       <div class="log-content" ref="logContent">
         <div class="log-line" v-for="(log, idx) in consoleLogs" :key="idx">
           <span class="log-msg" :class="getLogLevelClass(log)">{{ log }}</span>
         </div>
       </div>
-    </div>
+    </LogPanel>
   </div>
 </template>
 
 <script setup>
+import LogPanel from './LogPanel.vue'
 import { ref, computed, watch, onMounted, onUnmounted, nextTick, h, reactive } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'

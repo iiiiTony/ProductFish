@@ -62,8 +62,21 @@ def _cached_zep_client(api_key: str, timeout: float) -> Zep:
     )
 
 
+@lru_cache(maxsize=1)
+def _local_graph_client():
+    from .local_graph import LocalZep
+    return LocalZep()
+
+
 def get_zep_client(api_key: str | None = None, timeout: float | None = None) -> Zep:
-    """Return a process-shared, explicitly configured Zep Cloud client."""
+    """Return a process-shared, explicitly configured Zep Cloud client.
+
+    With GRAPH_BACKEND=local this returns the SQLite-backed LocalZep, which
+    implements the same SDK subset, so callers need no branching.
+    """
+
+    if Config.uses_local_graph():
+        return _local_graph_client()
 
     # zep-cloud gives ZEP_API_URL precedence even when base_url is explicit.
     # Reject it so this Cloud-only integration cannot silently target a
@@ -87,6 +100,7 @@ def clear_zep_client_cache() -> None:
     """Clear cached clients. Intended for tests and controlled reconfiguration."""
 
     _cached_zep_client.cache_clear()
+    _local_graph_client.cache_clear()
 
 
 def is_retryable_zep_error(error: BaseException) -> bool:

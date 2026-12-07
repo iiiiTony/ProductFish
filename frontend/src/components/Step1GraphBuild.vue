@@ -114,6 +114,7 @@
           </div>
           <div class="step-status">
             <span v-if="currentPhase > 1" class="badge success">{{ $t('step1.ontologyCompleted') }}</span>
+            <span v-else-if="buildError" class="badge failed">{{ $t('step1.buildFailed') }}</span>
             <span v-else-if="currentPhase === 1" class="badge processing">{{ buildProgress?.progress || 0 }}%</span>
             <span v-else class="badge pending">{{ $t('step1.ontologyPending') }}</span>
           </div>
@@ -121,6 +122,10 @@
 
         <div class="card-content">
           <p class="api-note">POST /api/graph/build</p>
+          <div v-if="buildError" class="build-error">
+            <p class="build-error-text">{{ buildError }}</p>
+            <button class="action-btn retry-btn" @click="$emit('retry-build')">{{ $t('step1.retryBuild') }}</button>
+          </div>
           <p class="description">
             {{ $t('step1.graphRagDesc') }}
           </p>
@@ -171,22 +176,19 @@
     </div>
 
     <!-- Bottom Info / Logs -->
-    <div class="system-logs">
-      <div class="log-header">
-        <span class="log-title">SYSTEM DASHBOARD</span>
-        <span class="log-id">{{ projectData?.project_id || 'NO_PROJECT' }}</span>
-      </div>
+    <LogPanel title="SYSTEM DASHBOARD" :id="projectData?.project_id || 'NO_PROJECT'">
       <div class="log-content" ref="logContent">
         <div class="log-line" v-for="(log, idx) in systemLogs" :key="idx">
           <span class="log-time">{{ log.time }}</span>
           <span class="log-msg">{{ log.msg }}</span>
         </div>
       </div>
-    </div>
+    </LogPanel>
   </div>
 </template>
 
 <script setup>
+import LogPanel from './LogPanel.vue'
 import { computed, ref, watch, nextTick } from 'vue'
 import { useRouter } from 'vue-router'
 import { useI18n } from 'vue-i18n'
@@ -201,10 +203,11 @@ const props = defineProps({
   ontologyProgress: Object,
   buildProgress: Object,
   graphData: Object,
-  systemLogs: { type: Array, default: () => [] }
+  systemLogs: { type: Array, default: () => [] },
+  buildError: { type: String, default: '' }
 })
 
-defineEmits(['next-step'])
+defineEmits(['next-step', 'retry-build'])
 
 const selectedOntologyItem = ref(null)
 const logContent = ref(null)
@@ -347,6 +350,10 @@ watch(() => props.systemLogs.length, () => {
 
 .badge.success { background: #E8F5E9; color: #2E7D32; }
 .badge.processing { background: #FF5722; color: #FFF; }
+.badge.failed { background: #FFEBEE; color: #C62828; }
+.build-error { margin: 8px 0 12px; padding: 10px 12px; background: #FFEBEE; border-radius: 6px; }
+.build-error-text { margin: 0 0 8px; color: #C62828; font-size: 12px; word-break: break-all; }
+.retry-btn { width: auto; padding: 6px 14px; }
 .badge.accent { background: #FF5722; color: #FFF; }
 .badge.pending { background: #F5F5F5; color: #999; }
 

@@ -210,7 +210,7 @@ class OasisProfileGenerator:
     
     优化特性：
     1. 调用Zep图谱检索功能获取更丰富的上下文
-    2. 生成非常详细的人设（包括基本信息、职业经历、性格特征、社交媒体行为等）
+    2. 生成非常详细的人设（包括基本信息、用户分群、现有方案、需求顾虑、社区行为等）
     3. 区分个人实体和抽象群体实体
     """
     
@@ -237,8 +237,20 @@ class OasisProfileGenerator:
     # 群体/机构类型实体（需要生成群体代表人设）
     GROUP_ENTITY_TYPES = [
         "university", "governmentagency", "organization", "ngo", 
-        "mediaoutlet", "company", "institution", "group", "community"
+        "mediaoutlet", "company", "institution", "group", "community",
+        "brand", "competitor", "retailer", "partner", "platform"
     ]
+    
+    # 产品场景的类型名由 LLM 自由命名（如 EarlyAdopter、CompetitorUser），按关键词判断
+    INDIVIDUAL_TYPE_KEYWORDS = (
+        "user", "customer", "adopter", "reviewer", "influencer", "blogger",
+        "person", "buyer", "consumer", "fan", "creator", "developer", "analyst",
+    )
+    GROUP_TYPE_KEYWORDS = (
+        "brand", "company", "competitor", "media", "outlet", "organization",
+        "agency", "retailer", "store", "platform", "institution", "community",
+        "association", "partner", "team", "group",
+    )
     
     def __init__(
         self, 
@@ -265,7 +277,7 @@ class OasisProfileGenerator:
         self.zep_client = None
         self.graph_id = graph_id
         
-        if self.zep_api_key:
+        if self.zep_api_key or Config.uses_local_graph():
             try:
                 self.zep_client = get_zep_client(self.zep_api_key)
             except Exception as e:
@@ -530,12 +542,16 @@ class OasisProfileGenerator:
         return "\n\n".join(context_parts)
     
     def _is_individual_entity(self, entity_type: str) -> bool:
-        """判断是否是个人类型实体"""
-        return entity_type.lower() in self.INDIVIDUAL_ENTITY_TYPES
+        """判断是否是个人类型实体：明确的个人类型优先，未知类型只要不像机构就按个人处理"""
+        entity_type = entity_type.lower()
+        if entity_type in self.INDIVIDUAL_ENTITY_TYPES or any(k in entity_type for k in self.INDIVIDUAL_TYPE_KEYWORDS):
+            return True
+        return not self._is_group_entity(entity_type)
     
     def _is_group_entity(self, entity_type: str) -> bool:
         """判断是否是群体/机构类型实体"""
-        return entity_type.lower() in self.GROUP_ENTITY_TYPES
+        entity_type = entity_type.lower()
+        return entity_type in self.GROUP_ENTITY_TYPES or any(k in entity_type for k in self.GROUP_TYPE_KEYWORDS)
     
     def _generate_profile_with_llm(
         self,
@@ -715,7 +731,10 @@ class OasisProfileGenerator:
     
     def _get_system_prompt(self, is_individual: bool) -> str:
         """获取系统提示词"""
-        base_prompt = "你是社交媒体用户画像生成专家。生成详细、真实的人设用于舆论模拟,最大程度还原已有现实情况。必须返回有效的JSON格式，所有字符串值不能包含未转义的换行符。"
+        if Config.is_defense():
+            base_prompt = "你是熟悉研究生答辩流程的资深教授。为学位论文答辩预演生成详细、真实、立场各异的角色人设，委员的质疑必须针对论文中真实存在的内容，不要把所有委员都写成认可论文。必须返回有效的JSON格式，所有字符串值不能包含未转义的换行符。"
+            return f"{base_prompt}\n\n{get_language_instruction()}"
+        base_prompt = "你是用户研究与产品社区运营专家。为产品发布反馈模拟生成详细、真实、立场各异的人设，必须忠于产品材料和目标用户群像，不要把所有人都写成产品的支持者。必须返回有效的JSON格式，所有字符串值不能包含未转义的换行符。"
         return f"{base_prompt}\n\n{get_language_instruction()}"
     
     def _build_individual_persona_prompt(
@@ -731,7 +750,11 @@ class OasisProfileGenerator:
         attrs_str = json.dumps(entity_attributes, ensure_ascii=False) if entity_attributes else "无"
         context_str = context[:3000] if context else "无额外上下文"
         
-        return f"""为实体生成详细的社交媒体用户人设,最大程度还原已有现实情况。
+        if Config.is_defense():
+            return self._build_defense_persona_prompt(
+                entity_name, entity_type, entity_summary, attrs_str, context_str
+            )
+        return f"""为实体生成产品发布反馈模拟中的用户人设，忠于产品材料和目标用户群像。
 
 实体名称: {entity_name}
 实体类型: {entity_type}
@@ -743,27 +766,73 @@ class OasisProfileGenerator:
 
 请生成JSON，包含以下字段:
 
-1. bio: 社交媒体简介，200字
+1. bio: 社区账号简介，200字
 2. persona: 详细人设描述（2000字的纯文本），需包含:
-   - 基本信息（年龄、职业、教育背景、所在地）
-   - 人物背景（重要经历、与事件的关联、社会关系）
-   - 性格特征（MBTI类型、核心性格、情绪表达方式）
-   - 社交媒体行为（发帖频率、内容偏好、互动风格、语言特点）
-   - 立场观点（对话题的态度、可能被激怒/感动的内容）
-   - 独特特征（口头禅、特殊经历、个人爱好）
-   - 个人记忆（人设的重要部分，要介绍这个个体与事件的关联，以及这个个体在事件中的已有动作与反应）
+   - 基本信息（年龄、职业、收入水平、所在地）
+   - 所属用户分群及使用场景（在什么场景下需要这类产品）
+   - 现有方案（目前用什么产品或替代方案、用了多久、满意和不满意的地方）
+   - 需求与顾虑（最看重的功能和体验、价格敏感度、最担心的问题）
+   - 购买与迁移决策（什么会让其购买/升级/迁移，什么会让其放弃或退款）
+   - 社区行为（发帖频率、喜欢写长测评还是短评、是否爱跟帖吐槽、语言特点）
+   - 对产品的初始态度（热情/谨慎乐观/观望/怀疑/抵触，以及原因）
+   - 个人记忆（人设的重要部分，要介绍这个用户与该产品、品牌或竞品的已有接触和经历）
 3. age: 年龄数字（必须是整数）
 4. gender: 性别，必须是英文: "male" 或 "female"
 5. mbti: MBTI类型（如INTJ、ENFP等）
 6. country: 国家（使用中文，如"中国"）
 7. profession: 职业
-8. interested_topics: 感兴趣话题数组
+8. interested_topics: 关注的产品与话题数组
 
 重要:
 - 所有字段值必须是字符串或数字，不要使用换行符
 - persona必须是一段连贯的文字描述
 - {get_language_instruction()} (gender字段必须用英文male/female)
 - 内容要与实体信息保持一致
+- age必须是有效的整数，gender必须是"male"或"female"
+"""
+
+    def _build_defense_persona_prompt(
+        self,
+        entity_name: str,
+        entity_type: str,
+        entity_summary: str,
+        attrs_str: str,
+        context_str: str
+    ) -> str:
+        """构建答辩预演中个人角色（委员、外审专家、答辩人）的人设提示词"""
+        return f"""为实体生成学位论文答辩预演中的角色人设，忠于论文内容和答辩委员会设定。
+
+实体名称: {entity_name}
+实体类型: {entity_type}
+实体摘要: {entity_summary}
+实体属性: {attrs_str}
+
+上下文信息:
+{context_str}
+
+请生成JSON，包含以下字段:
+
+1. bio: 讨论区账号简介，200字
+2. persona: 详细人设描述（2000字的纯文本），需包含:
+   - 基本信息（职称、研究方向、学术背景；答辩人则写培养阶段和研究经历）
+   - 在答辩中的角色（答辩主席/方法专家/领域专家/外审专家/答辩人）
+   - 评判标准（最看重论文的哪些方面：问题意义、理论贡献、识别策略、数据与测度、稳健性、机制、写作规范等）
+   - 对本论文最关注和最可能质疑的具体内容（指明章节、模型、变量或结论）；答辩人则写最担心被问到的问题和准备好的回应
+   - 提问与表达风格（追问到底还是点到为止、是否关注细节、语气）
+   - 对论文的初始态度（认可/基本认可但有保留/存疑/严格挑剔，以及原因）
+   - 个人记忆（人设的重要部分，要介绍该角色与这篇论文的接触，如已阅读的章节、已形成的判断、书面评阅意见）
+3. age: 年龄数字（必须是整数）
+4. gender: 性别，必须是英文: "male" 或 "female"
+5. mbti: MBTI类型（如INTJ、ENFP等）
+6. country: 国家（使用中文，如"中国"）
+7. profession: 职称与角色（如"教授，答辩主席"）
+8. interested_topics: 关注的研究问题与方法数组
+
+重要:
+- 所有字段值必须是字符串或数字，不要使用换行符
+- persona必须是一段连贯的文字描述
+- {get_language_instruction()} (gender字段必须用英文male/female)
+- 内容要与实体信息和论文内容保持一致，不要虚构论文中没有的分析
 - age必须是有效的整数，gender必须是"male"或"female"
 """
 
@@ -780,7 +849,7 @@ class OasisProfileGenerator:
         attrs_str = json.dumps(entity_attributes, ensure_ascii=False) if entity_attributes else "无"
         context_str = context[:3000] if context else "无额外上下文"
         
-        return f"""为机构/群体实体生成详细的社交媒体账号设定,最大程度还原已有现实情况。
+        return f"""为机构实体生成产品发布反馈模拟中的官方账号设定，忠于产品材料。
 
 实体名称: {entity_name}
 实体类型: {entity_type}
@@ -794,19 +863,19 @@ class OasisProfileGenerator:
 
 1. bio: 官方账号简介，200字，专业得体
 2. persona: 详细账号设定描述（2000字的纯文本），需包含:
-   - 机构基本信息（正式名称、机构性质、成立背景、主要职能）
-   - 账号定位（账号类型、目标受众、核心功能）
+   - 机构基本信息（正式名称、机构性质、在该品类中的市场地位）
+   - 与本次发布产品的关系（发布方、竞品、渠道商、媒体等）
+   - 账号定位（目标受众、核心功能）
    - 发言风格（语言特点、常用表达、禁忌话题）
    - 发布内容特点（内容类型、发布频率、活跃时间段）
-   - 立场态度（对核心话题的官方立场、面对争议的处理方式）
-   - 特殊说明（代表的群体画像、运营习惯）
-   - 机构记忆（机构人设的重要部分，要介绍这个机构与事件的关联，以及这个机构在事件中的已有动作与反应）
+   - 立场与应对（发布方：官方口径、如何回应差评和质疑；竞品：如何借势对比或反击；媒体：报道角度）
+   - 机构记忆（机构人设的重要部分，要介绍这个机构与该产品发布的关联，以及已有动作）
 3. age: 固定填30（机构账号的虚拟年龄）
 4. gender: 固定填"other"（机构账号使用other表示非个人）
 5. mbti: MBTI类型，用于描述账号风格，如ISTJ代表严谨保守
 6. country: 国家（使用中文，如"中国"）
 7. profession: 机构职能描述
-8. interested_topics: 关注领域数组
+8. interested_topics: 关注的产品与话题数组
 
 重要:
 - 所有字段值必须是字符串或数字，不允许null值
@@ -875,17 +944,44 @@ class OasisProfileGenerator:
                 "interested_topics": ["Public Policy", "Community", "Official Announcements"],
             }
         
+        elif not self._is_individual_entity(entity_type):
+            # 品牌、竞品、渠道商等产品场景机构
+            return {
+                "bio": f"Official account of {entity_name}.",
+                "persona": entity_summary or f"{entity_name} is a {entity_type.lower()} that publishes product news and responds to user feedback.",
+                "age": 30,  # 机构虚拟年龄
+                "gender": "other",  # 机构使用other
+                "mbti": "ESTJ",
+                "country": "中国",
+                "profession": entity_type,
+                "interested_topics": ["Product Launch", "User Feedback", "Market Competition"],
+            }
+        
+        elif Config.is_defense():
+            # 答辩预演：委员、外审专家和答辩人
+            research_area = entity_attributes.get("research_area") or entity_attributes.get("focus")
+            return {
+                "bio": entity_summary[:150] if entity_summary else f"{entity_type}: {entity_name}",
+                "persona": entity_summary or f"{entity_name}是答辩中的{entity_type}。",
+                "age": random.randint(26, 30) if "candidate" in entity_type_lower else random.randint(40, 60),
+                "gender": random.choice(["male", "female"]),
+                "mbti": random.choice(self.MBTI_TYPES),
+                "country": "中国",
+                "profession": entity_type,
+                "interested_topics": [research_area] if research_area else ["学位论文答辩", "研究设计", "实证方法"],
+            }
+        
         else:
             # 默认人设
             return {
                 "bio": entity_summary[:150] if entity_summary else f"{entity_type}: {entity_name}",
-                "persona": entity_summary or f"{entity_name} is a {entity_type.lower()} participating in social discussions.",
+                "persona": entity_summary or f"{entity_name} is a {entity_type.lower()} sharing feedback on the newly launched product.",
                 "age": random.randint(25, 50),
                 "gender": random.choice(["male", "female"]),
                 "mbti": random.choice(self.MBTI_TYPES),
                 "country": random.choice(self.COUNTRIES),
                 "profession": entity_type,
-                "interested_topics": ["General", "Social Issues"],
+                "interested_topics": ["Product Experience", "Pricing", "Alternatives"],
             }
     
     def set_graph_id(self, graph_id: str):

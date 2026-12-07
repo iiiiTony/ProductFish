@@ -103,6 +103,18 @@ else:
         print(f"已加载环境配置: {_backend_env}")
 
 
+
+def simulation_start_minutes(config):
+    """模拟时钟的起点（分钟）：time_config.start_hour，否则取最早有 Agent 活跃的小时。
+
+    从 0 点开始时，短模拟会整段落在无人活跃的凌晨，每一轮都被跳过。
+    """
+    start_hour = config.get("time_config", {}).get("start_hour")
+    if start_hour is None:
+        hours = [h for cfg in config.get("agent_configs", []) for h in cfg.get("active_hours", [])]
+        start_hour = min(hours) if hours else 0
+    return int(start_hour) % 24 * 60
+
 class MaxTokensWarningFilter(logging.Filter):
     """过滤掉 camel-ai 关于 max_tokens 的警告（我们故意不设置 max_tokens，让模型自行决定）"""
     
@@ -1156,7 +1168,7 @@ async def run_twitter_simulation(
         agent_graph=result.agent_graph,
         platform=oasis.DefaultPlatformType.TWITTER,
         database_path=db_path,
-        semaphore=30,  # 限制最大并发 LLM 请求数，防止 API 过载
+        semaphore=int(os.environ.get("LLM_MAX_CONCURRENCY", "30")),  # 限制最大并发 LLM 请求数，防止 API 过载
     )
     
     await result.env.reset()
@@ -1205,6 +1217,8 @@ async def run_twitter_simulation(
         if initial_actions:
             await result.env.step(initial_actions)
             log_info(f"已发布 {len(initial_actions)} 条初始帖子")
+            # 初始帖子已在上面手动记录，跳过它们在数据库 trace 表中的记录，避免第 1 轮重复记录
+            _, last_rowid = fetch_new_actions_from_db(db_path, last_rowid, agent_names)
     
     # 记录 round 0 结束
     if action_logger:
@@ -1232,7 +1246,7 @@ async def run_twitter_simulation(
                 main_logger.info(f"收到退出信号，在第 {round_num + 1} 轮停止模拟")
             break
         
-        simulated_minutes = round_num * minutes_per_round
+        simulated_minutes = simulation_start_minutes(config) + round_num * minutes_per_round
         simulated_hour = (simulated_minutes // 60) % 24
         simulated_day = simulated_minutes // (60 * 24) + 1
         
@@ -1347,7 +1361,7 @@ async def run_reddit_simulation(
         agent_graph=result.agent_graph,
         platform=oasis.DefaultPlatformType.REDDIT,
         database_path=db_path,
-        semaphore=30,  # 限制最大并发 LLM 请求数，防止 API 过载
+        semaphore=int(os.environ.get("LLM_MAX_CONCURRENCY", "30")),  # 限制最大并发 LLM 请求数，防止 API 过载
     )
     
     await result.env.reset()
@@ -1404,6 +1418,8 @@ async def run_reddit_simulation(
         if initial_actions:
             await result.env.step(initial_actions)
             log_info(f"已发布 {len(initial_actions)} 条初始帖子")
+            # 初始帖子已在上面手动记录，跳过它们在数据库 trace 表中的记录，避免第 1 轮重复记录
+            _, last_rowid = fetch_new_actions_from_db(db_path, last_rowid, agent_names)
     
     # 记录 round 0 结束
     if action_logger:
@@ -1431,7 +1447,7 @@ async def run_reddit_simulation(
                 main_logger.info(f"收到退出信号，在第 {round_num + 1} 轮停止模拟")
             break
         
-        simulated_minutes = round_num * minutes_per_round
+        simulated_minutes = simulation_start_minutes(config) + round_num * minutes_per_round
         simulated_hour = (simulated_minutes // 60) % 24
         simulated_day = simulated_minutes // (60 * 24) + 1
         

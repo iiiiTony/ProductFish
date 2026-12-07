@@ -2,10 +2,13 @@
   <div class="home-container">
     <!-- 顶部导航栏 -->
     <nav class="navbar">
-      <div class="nav-brand">MIROFISH</div>
+      <div class="nav-brand">PRODUCTFISH</div>
       <div class="nav-links">
         <LanguageSwitcher />
-        <a href="https://github.com/666ghj/MiroFish" target="_blank" class="github-link">
+        <a href="https://github.com/666ghj/MiroFish" target="_blank" class="upstream-link" :title="$t('nav.basedOnTitle')">
+          {{ $t('nav.basedOn') }}
+        </a>
+        <a href="https://github.com/iiiiTony/ProductFish" target="_blank" class="github-link">
           {{ $t('nav.visitGithub') }} <span class="arrow">↗</span>
         </a>
       </div>
@@ -145,7 +148,7 @@
                   ref="fileInput"
                   type="file"
                   multiple
-                  accept=".pdf,.md,.txt"
+                  accept=".pdf,.md,.txt,.docx"
                   @change="handleFileSelect"
                   style="display: none"
                   :disabled="loading"
@@ -276,7 +279,7 @@ const handleDrop = (e) => {
 const addFiles = (newFiles) => {
   const validFiles = newFiles.filter(file => {
     const ext = file.name.split('.').pop().toLowerCase()
-    return ['pdf', 'md', 'txt'].includes(ext)
+    return ['pdf', 'md', 'txt', 'docx'].includes(ext)
   })
   files.value.push(...validFiles)
 }
@@ -374,6 +377,17 @@ const startSimulation = () => {
 
 .github-link:hover {
   opacity: 0.8;
+}
+
+.upstream-link {
+  color: #999;
+  text-decoration: none;
+  font-family: var(--font-mono);
+  font-size: 0.75rem;
+}
+
+.upstream-link:hover {
+  color: var(--white);
 }
 
 .arrow {

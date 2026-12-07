@@ -1,14 +1,27 @@
 services:
-  mirofish:
-    image: ghcr.io/666ghj/mirofish:latest
-    # 加速镜像（如拉取缓慢可替换上方地址）
-    # image: ghcr.nju.edu.cn/666ghj/mirofish:latest
-    container_name: mirofish
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    image: productfish-backend:local
     env_file:
       - .env
-    ports:
-      - "3000:3000"
-      - "5001:5001"
-    restart: unless-stopped
     volumes:
       - ./backend/uploads:/app/backend/uploads
+      # 推荐模型 twhin-bert 首次模拟时下载，缓存下来避免每次重建容器重新下载
+      - hf-cache:/root/.cache/huggingface
+    restart: unless-stopped
+
+  frontend:
+    build:
+      context: .
+      dockerfile: frontend/Dockerfile
+    image: productfish-frontend:local
+    ports:
+      - "3000:80"
+    depends_on:
+      - backend
+    restart: unless-stopped
+
+volumes:
+  hf-cache:

@@ -3,6 +3,7 @@
 Step2: Zep实体读取与过滤、OASIS模拟准备与运行（全程自动化）
 """
 
+import json
 import os
 import traceback
 from contextlib import nullcontext
@@ -87,7 +88,7 @@ def get_graph_entities(graph_id: str):
         enrich: 是否获取相关边信息（默认true）
     """
     try:
-        if not Config.ZEP_API_KEY:
+        if not Config.graph_configured():
             return jsonify({
                 "success": False,
                 "error": t('api.zepApiKeyMissing')
@@ -124,7 +125,7 @@ def get_graph_entities(graph_id: str):
 def get_entity_detail(graph_id: str, entity_uuid: str):
     """获取单个实体的详细信息"""
     try:
-        if not Config.ZEP_API_KEY:
+        if not Config.graph_configured():
             return jsonify({
                 "success": False,
                 "error": t('api.zepApiKeyMissing')
@@ -157,7 +158,7 @@ def get_entity_detail(graph_id: str, entity_uuid: str):
 def get_entities_by_type(graph_id: str, entity_type: str):
     """获取指定类型的所有实体"""
     try:
-        if not Config.ZEP_API_KEY:
+        if not Config.graph_configured():
             return jsonify({
                 "success": False,
                 "error": t('api.zepApiKeyMissing')
@@ -249,8 +250,9 @@ def create_simulation():
         state = manager.create_simulation(
             project_id=project_id,
             graph_id=graph_id,
-            enable_twitter=data.get('enable_twitter', True),
-            enable_reddit=data.get('enable_reddit', True),
+            # 答辩预演只用讨论区形式（Reddit），也避免加载 twhin-bert 推荐模型
+            enable_twitter=data.get('enable_twitter', True) and not Config.is_defense(),
+            enable_reddit=data.get('enable_reddit', True) or Config.is_defense(),
         )
         
         return jsonify({
@@ -293,12 +295,19 @@ def _check_simulation_prepared(simulation_id: str) -> tuple:
         return False, {"reason": "模拟目录不存在"}
     
     # 必要文件列表（不包括脚本，脚本位于 backend/scripts/）
-    required_files = [
-        "state.json",
-        "simulation_config.json",
-        "reddit_profiles.json",
-        "twitter_profiles.csv"
-    ]
+    required_files = ["state.json", "simulation_config.json"]
+    # 只要求已启用平台的 Profile 文件，单平台模拟不会生成另一个平台的文件
+    enabled = {"enable_twitter": True, "enable_reddit": True}
+    try:
+        with open(os.path.join(simulation_dir, "state.json"), "r", encoding="utf-8") as f:
+            saved_state = json.load(f)
+        enabled = {key: saved_state.get(key, True) for key in enabled}
+    except (OSError, ValueError):
+        pass
+    if enabled["enable_reddit"]:
+        required_files.append("reddit_profiles.json")
+    if enabled["enable_twitter"]:
+        required_files.append("twitter_profiles.csv")
     
     # 检查文件是否存在
     existing_files = []
@@ -320,7 +329,6 @@ def _check_simulation_prepared(simulation_id: str) -> tuple:
     # 检查state.json中的状态
     state_file = os.path.join(simulation_dir, "state.json")
     try:
-        import json
         with open(state_file, 'r', encoding='utf-8') as f:
             state_data = json.load(f)
         
@@ -338,7 +346,8 @@ def _check_simulation_prepared(simulation_id: str) -> tuple:
         # - completed: 运行完成，说明准备早就完成了
         # - stopped: 已停止，说明准备早就完成了
         # - failed: 运行失败（但准备是完成的）
-        prepared_statuses = ["ready", "preparing", "running", "completed", "stopped", "failed"]
+        # - paused/stopping: 运行中断（如后端重启），准备同样完成；force 重启会先完成旧模拟终止
+        prepared_statuses = ["ready", "preparing", "running", "paused", "stopping", "completed", "stopped", "failed"]
         if status in prepared_statuses and config_generated:
             # 获取文件统计信息
             profiles_file = os.path.join(simulation_dir, "reddit_profiles.json")
@@ -495,6 +504,12 @@ def prepare_simulation():
         document_text = ProjectManager.get_extracted_text(state.project_id) or ""
         
         entity_types_list = data.get('entity_types')
+        if not entity_types_list and Config.is_defense():
+            # 论文中的被引学者、样本企业落在兜底类型里，不应成为答辩委员 Agent
+            entity_types_list = [
+                et["name"] for et in (project.ontology or {}).get("entity_types", [])
+                if et.get("name") not in ("Person", "Organization")
+            ] or None
         use_llm_for_profiles = data.get('use_llm_for_profiles', True)
         parallel_profile_count = data.get('parallel_profile_count', 5)
         
@@ -925,7 +940,7 @@ def get_simulation_history():
                 {
                     "simulation_id": "sim_xxxx",
                     "project_id": "proj_xxxx",
-                    "project_name": "武大舆情分析",
+                    "project_name": "新品发布反馈",
                     "simulation_requirement": "如果武汉大学发布...",
                     "status": "completed",
                     "entities_count": 68,
@@ -1594,6 +1609,12 @@ def start_simulation():
                 "success": False,
                 "error": t('api.simulationNotFound', id=simulation_id)
             }), 404
+
+        # 前端默认请求双平台；只启用了一个平台时（如答辩预演只用 Reddit）改为只跑该平台
+        enable_twitter = getattr(state, "enable_twitter", True)
+        enable_reddit = getattr(state, "enable_reddit", True)
+        if platform == 'parallel' and not (enable_twitter and enable_reddit):
+            platform = 'twitter' if enable_twitter else 'reddit'
 
         force_restarted = False
         

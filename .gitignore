@@ -58,3 +58,5 @@ backend/uploads/
 
 # Docker 数据
 data/
+# 本地输入材料（论文等），不入库
+inputs/
