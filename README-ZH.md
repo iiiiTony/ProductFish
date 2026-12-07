@@ -1,235 +1,102 @@
 <div align="center">
 
-<img src="./static/image/MiroFish_logo_compressed.jpeg" alt="MiroFish Logo" width="75%"/>
+# ProductFish
 
-<a href="https://trendshift.io/repositories/16144" target="_blank"><img src="https://trendshift.io/api/badge/repositories/16144" alt="666ghj%2FMiroFish | Trendshift" style="width: 250px; height: 55px;" width="250" height="55"/></a>
+**产品发布反馈模拟 · 学位论文答辩预演**
 
-简洁通用的群体智能引擎，预测万物
-</br>
-<em>A Simple and Universal Swarm Intelligence Engine, Predicting Anything</em>
+基于多智能体模拟：上传材料，让 AI 扮演的用户或答辩委员先讨论一遍，提前找出槽点、质疑和薄弱环节。
 
-<a href="https://www.shanda.com/" target="_blank"><img src="./static/image/shanda_logo.png" alt="666ghj%2FMiroFish | Shanda" height="40"/></a>
-
-[![GitHub Stars](https://img.shields.io/github/stars/666ghj/MiroFish?style=flat-square&color=DAA520)](https://github.com/666ghj/MiroFish/stargazers)
-[![GitHub Watchers](https://img.shields.io/github/watchers/666ghj/MiroFish?style=flat-square)](https://github.com/666ghj/MiroFish/watchers)
-[![GitHub Forks](https://img.shields.io/github/forks/666ghj/MiroFish?style=flat-square)](https://github.com/666ghj/MiroFish/network)
-[![Docker](https://img.shields.io/badge/Docker-Build-2496ED?style=flat-square&logo=docker&logoColor=white)](https://hub.docker.com/)
-[![Ask DeepWiki](https://deepwiki.com/badge.svg)](https://deepwiki.com/666ghj/MiroFish)
-
-[![Discord](https://img.shields.io/badge/Discord-Join-5865F2?style=flat-square&logo=discord&logoColor=white)](http://discord.gg/ePf5aPaHnA)
-[![X](https://img.shields.io/badge/X-Follow-000000?style=flat-square&logo=x&logoColor=white)](https://x.com/mirofish_ai)
-[![Instagram](https://img.shields.io/badge/Instagram-Follow-E4405F?style=flat-square&logo=instagram&logoColor=white)](https://www.instagram.com/mirofish_ai/)
+> **本项目基于原作者 666ghj 的 [MiroFish](https://github.com/666ghj/MiroFish) 修改**，沿用 AGPL-3.0 协议。仿真引擎来自 [OASIS](https://github.com/camel-ai/oasis)。原项目的全部功劳归原作者。
 
 [English](./README.md) | [中文文档](./README-ZH.md)
 
 </div>
 
-## 🧭 ProductFish 改造说明
-
-> **ProductFish 基于原作者 666ghj 的 [MiroFish](https://github.com/666ghj/MiroFish) 修改**，沿用 AGPL-3.0 协议，原项目的全部功劳归原作者。
-
-本项目是在 MiroFish 基础上改造的**产品发布反馈模拟**版本：上传产品介绍、发布文案、PRD 或定价方案，描述发布场景和想了解的问题，即可模拟不同用户分群在产品社区里的反馈。
-
-与原版的区别：
-
-- **自动生成目标用户群像**：产品材料里通常没有"会反馈的用户"。上传后会先由 LLM 生成用户分群、具名代表用户、测评者、品牌官方账号与竞品（`backend/app/services/persona_synthesizer.py`），与原始材料一起写入图谱。生成结果保存在项目文件中，文件名为「目标用户群像（ProductFish 自动生成）.md」，可用于核对。
-- **本体、人设、模拟配置、报告、采访**的提示词均改为产品发布反馈语境，报告聚焦分群反馈、核心好评与槽点、风险和改进建议。
-- 用户数量通过 `.env` 中的 `PRODUCT_PERSONA_COUNT`（默认 24）和 `PRODUCT_REVIEWER_COUNT`（默认 3）调整。
-- `docker-compose.yml` 改为用本目录代码本地构建，不再拉取上游镜像。
-- **默认不再需要 Zep 账号**：`GRAPH_BACKEND=local` 时图谱存在本地 SQLite（`backend/uploads/local_graph/graph.db`），实现了上层代码用到的 Zep SDK 接口子集。实体抽取用配置的 LLM，默认只抽取自动生成的角色设定（`LOCAL_GRAPH_EXTRACT=persona`，通常 1-3 次调用），原始材料与模拟中的发言用 BM25 全文检索。需要 Zep Cloud 时设 `GRAPH_BACKEND=zep` 并填 `ZEP_API_KEY`。
-
-> 注意：模拟用户由 LLM 扮演，适合在发布前发现可能的槽点、准备 FAQ 和应对预案，不能代替真实用户调研、A/B 测试或灰度数据。
-
-### 答辩预演模式
-
-在 `.env` 中设置 `PRODUCTFISH_SCENARIO=defense` 后，上传学位论文（PDF/MD/TXT/DOCX；旧版 .doc 需先另存为 .docx），描述答辩场景即可：
-
-- 自动生成**虚构的**答辩委员会（主席、方法专家、领域专家等）和外审专家，保存为「答辩委员会设定（ProductFish 自动生成）.md」
-- 只运行讨论区（Reddit）形式，不加载 twhin-bert；论文中被引学者、样本企业（归入 Person/Organization）不会成为 Agent
-- 报告输出关键问题清单、薄弱环节、委员分歧与回答要点
-
-> 论文全文会发送给所配置的 LLM 服务商并写入 Zep Cloud，未公开的论文请先确认可以接受。
-
-## ⚡ 项目概述
-
-**MiroFish** 是一款基于多智能体技术的新一代 AI 预测引擎。通过提取现实世界的种子信息（如突发新闻、政策草案、金融信号），自动构建出高保真的平行数字世界。在此空间内，成千上万个具备独立人格、长期记忆与行为逻辑的智能体进行自由交互与社会演化。你可透过「上帝视角」动态注入变量，精准推演未来走向——**让未来在数字沙盘中预演，助决策在百战模拟后胜出**。
-
-> 你只需：上传种子材料（数据分析报告或者有趣的小说故事），并用自然语言描述预测需求</br>
-> MiroFish 将返回：一份详尽的预测报告，以及一个可深度交互的高保真数字世界
-
-### 我们的愿景
-
-MiroFish 致力于打造映射现实的群体智能镜像，通过捕捉个体互动引发的群体涌现，突破传统预测的局限：
-
-- **于宏观**：我们是决策者的预演实验室，让政策与公关在零风险中试错
-- **于微观**：我们是个人用户的创意沙盘，无论是推演小说结局还是探索脑洞，皆可有趣、好玩、触手可及
-
-从严肃预测到趣味仿真，我们让每一个如果都能看见结果，让预测万物成为可能。
-
-## 🌐 在线体验
-
-欢迎访问在线 Demo 演示环境，体验我们为你准备的一次关于热点舆情事件的推演预测：[mirofish-live-demo](https://666ghj.github.io/mirofish-demo/)
-
-## 📸 系统截图
+## 📸 界面
 
 <div align="center">
-<table>
-<tr>
-<td><img src="./static/image/Screenshot/运行截图1.png" alt="截图1" width="100%"/></td>
-<td><img src="./static/image/Screenshot/运行截图2.png" alt="截图2" width="100%"/></td>
-</tr>
-<tr>
-<td><img src="./static/image/Screenshot/运行截图3.png" alt="截图3" width="100%"/></td>
-<td><img src="./static/image/Screenshot/运行截图4.png" alt="截图4" width="100%"/></td>
-</tr>
-<tr>
-<td><img src="./static/image/Screenshot/运行截图5.png" alt="截图5" width="100%"/></td>
-<td><img src="./static/image/Screenshot/运行截图6.png" alt="截图6" width="100%"/></td>
-</tr>
-</table>
+<img src="./static/image/productfish/home.png" alt="ProductFish 首页" width="90%"/>
+<br/><br/>
+<img src="./static/image/productfish/input.png" alt="上传材料与描述场景" width="90%"/>
 </div>
 
-## 🎬 演示视频
+## ⚡ 能做什么
 
-### 1. 武汉大学舆情推演预测 + MiroFish项目讲解
+| 场景 | 上传什么 | 得到什么 |
+|------|---------|---------|
+| **产品发布反馈**（默认） | 产品介绍、发布文案、PRD、定价方案 | 自动生成目标用户群像（分群、具名代表用户、测评者、品牌与竞品），模拟社区讨论；报告给出分群反馈、核心好评与槽点、风险和改进建议 |
+| **论文答辩预演** | 学位论文（PDF / Word / TXT） | 自动生成**虚构的**答辩委员会和外审专家，委员围绕具体章节提问；报告给出关键问题清单、薄弱环节、委员分歧和回答要点 |
 
-<div align="center">
-<a href="https://www.bilibili.com/video/BV1VYBsBHEMY/" target="_blank"><img src="./static/image/武大模拟演示封面.png" alt="MiroFish Demo Video" width="75%"/></a>
-
-点击图片查看使用微舆BettaFish生成的《武大舆情报告》进行预测的完整演示视频
-</div>
-
-### 2. 《红楼梦》失传结局推演预测
-
-<div align="center">
-<a href="https://www.bilibili.com/video/BV1cPk3BBExq" target="_blank"><img src="./static/image/红楼梦模拟推演封面.jpg" alt="MiroFish Demo Video" width="75%"/></a>
-
-点击图片查看基于《红楼梦》前80回数十万字，MiroFish深度预测失传结局
-</div>
-
-> **金融方向推演预测**、**时政要闻推演预测**等示例陆续更新中...
+> 模拟用户和委员都是 LLM 扮演的，适合发布或答辩前**发现可能的问题、准备应对**，不能代替真实用户调研、A/B 测试或导师意见。
 
 ## 🔄 工作流程
 
-1. **图谱构建**：现实种子提取 & 个体与群体记忆注入 & GraphRAG构建
-2. **环境搭建**：实体关系抽取 & 人设生成 & 环境配置Agent注入仿真参数
-3. **开始模拟**：双平台并行模拟 & 自动解析预测需求 & 动态更新时序记忆
-4. **报告生成**：ReportAgent拥有丰富的工具集与模拟后环境进行深度交互
-5. **深度互动**：与模拟世界中的任意一位进行对话 & 与ReportAgent进行对话
+1. **图谱构建**：解析材料，生成角色设定（用户群像或答辩委员会），建立本地图谱与全文检索
+2. **环境搭建**：为每个角色生成人设，设定活跃时间、立场和开场帖子
+3. **开始模拟**：角色在讨论区发帖、评论、点赞，发言写回图谱作为记忆
+4. **报告生成**：ReportAgent 检索模拟记录与原文，撰写报告并附引用
+5. **深度互动**：与任意角色对话，或追问 ReportAgent
 
-## 🚀 快速开始
+## 🧭 与原版 MiroFish 的主要区别
 
-### 一、源码部署（推荐）
+- **两种场景**：`PRODUCTFISH_SCENARIO=product`（产品反馈）或 `defense`（答辩预演）；本体、人设、模拟配置、报告和采访提示词均按场景改写
+- **自动生成角色**：材料里通常没有“会反馈的人”，先由 LLM 生成角色设定，并以结构化数据直接建图，不再从文字里二次抽取
+- **默认不需要 Zep**：`GRAPH_BACKEND=local` 时图谱存本地 SQLite，检索用 BM25，数据不出本机；需要时可切回 Zep Cloud
+- **支持 Word（.docx）上传**，表格按行保留
+- **适配 OpenAI 兼容中转站**：流式调用、并发上限、429 退避、断流重试、单次调用时限、推理失控中止
+- **修复**：模拟时钟从 0 点起导致整段无人发言、单平台模拟不记录动作、中断后无法重启、开场帖重复记录、报告阶段采访必然失败、后端重启后前端一直等待
+- **界面**：可收起、拖动调整高度的日志面板；构建失败时显示原因和“重新构建”
+- **Docker**：拆成精简的后端镜像和 nginx 前端，只开放一个端口
 
-#### 前置要求
-
-| 工具 | 版本要求 | 说明 | 安装检查 |
-|------|---------|------|---------|
-| **Node.js** | 18+ | 前端运行环境，包含 npm | `node -v` |
-| **Python** | ≥3.11, ≤3.12 | 后端运行环境 | `python --version` |
-| **uv** | 最新版 | Python 包管理器 | `uv --version` |
-
-#### 1. 配置环境变量
-
-```bash
-# 复制示例配置文件
-cp .env.example .env
-
-# 编辑 .env 文件，填入必要的 API 密钥
-```
-
-**必需的环境变量：**
-
-```env
-# LLM API配置（支持 OpenAI SDK 格式的任意 LLM API）
-# 推荐使用阿里百炼平台qwen-plus模型：https://bailian.console.aliyun.com/
-# 注意消耗较大，可先进行小于40轮的模拟尝试
-LLM_API_KEY=your_api_key
-LLM_BASE_URL=https://dashscope.aliyuncs.com/compatible-mode/v1
-LLM_MODEL_NAME=qwen-plus
-
-# Zep Cloud 配置
-# 每月免费额度即可支撑简单使用：https://app.getzep.com/
-ZEP_API_KEY=your_zep_api_key
-```
-
-#### 2. 安装依赖
+## 🚀 快速开始（Docker，推荐）
 
 ```bash
-# 一键安装所有依赖（根目录 + 前端 + 后端）
-npm run setup:all
-```
-
-或者分步安装：
-
-```bash
-# 安装 Node 依赖（根目录 + 前端）
-npm run setup
-
-# 安装 Python 依赖（后端，自动创建虚拟环境）
-npm run setup:backend
-```
-
-#### 3. 启动服务
-
-```bash
-# 同时启动前后端（在项目根目录执行）
-npm run dev
-```
-
-**服务地址：**
-- 前端：`http://localhost:3000`
-- 后端 API：`http://localhost:5001`
-
-**单独启动：**
-
-```bash
-npm run backend   # 仅启动后端
-npm run frontend  # 仅启动前端
-```
-
-### 二、Docker 部署
-
-```bash
-# 1. 配置环境变量（同源码部署）
-cp .env.example .env
-
-# 2. 用本目录代码构建镜像并启动
+cp .env.example .env      # 填写 LLM_API_KEY / LLM_BASE_URL / LLM_MODEL_NAME
 docker compose up -d --build
-
-# 停止（数据保留在 backend/uploads）
-docker compose down
 ```
 
-启动后访问 `http://localhost:3000`。共两个容器：
+浏览器打开 `http://localhost:3000`。停止用 `docker compose down`，数据保留在 `backend/uploads`。
 
-- `frontend`：打包后的静态页面 + nginx，把 `/api` 转发给后端，只对外开放 3000 端口
-- `backend`：Python 后端与模拟进程，读取根目录 `.env`，项目数据挂载到 `backend/uploads`，推荐模型缓存在名为 `hf-cache` 的数据卷
+- `frontend`：打包后的页面 + nginx，把 `/api` 转发给后端
+- `backend`：Python 后端与模拟进程，读取根目录 `.env`
+- 首次构建需要安装 torch 等依赖，建议给 Docker 分配 8 GB 内存（x86 机器上 torch 会带 CUDA 库，镜像更大）
 
-> 首次构建需要安装 torch 等依赖；建议给 Docker 分配 8 GB 内存。在 x86 机器上 torch 会带 CUDA 库，镜像会明显更大
+## ⚙️ 主要配置（`.env`）
 
-## 📬 更多交流
+| 变量 | 默认值 | 说明 |
+|------|--------|------|
+| `LLM_API_KEY` / `LLM_BASE_URL` / `LLM_MODEL_NAME` | — | 任意 OpenAI 兼容接口，地址一般以 `/v1` 结尾 |
+| `PRODUCTFISH_SCENARIO` | `product` | `product` 产品发布反馈，`defense` 论文答辩预演 |
+| `GRAPH_BACKEND` | `local` | `local` 本地 SQLite；`zep` 使用 Zep Cloud（需填 `ZEP_API_KEY`） |
+| `LLM_MAX_CONCURRENCY` | `5` | 同时进行的 LLM 请求数。免费或个人中转账号常限制并发，可设为 `1` |
+| `LLM_STREAM` | `true` | 流式调用，避免中转站切断长请求 |
+| `LLM_STREAM_MAX_SECONDS` | `900` | 单次调用最长时间，超时或断流自动重试两次 |
+| `LLM_MAX_REASONING_CHARS` | `40000` | 推理模型给出正文前的思考上限 |
+| `PRODUCT_PERSONA_COUNT` / `PRODUCT_REVIEWER_COUNT` | `24` / `3` | 产品场景生成的代表用户数和测评者数 |
+| `DEFENSE_COMMITTEE_SIZE` / `DEFENSE_REVIEWER_COUNT` | `5` / `2` | 答辩场景的委员人数和外审专家人数 |
 
-<div align="center">
-<img src="./static/image/QQ群.png" alt="QQ交流群" width="60%"/>
-</div>
+完整说明见 [`.env.example`](./.env.example)。
 
-&nbsp;
+## 🛠 源码运行
 
-MiroFish团队长期招募全职/实习，如果你对多Agent应用感兴趣，欢迎投递简历至：**mirofish@shanda.com**
+需要 Node.js 18+、Python 3.11–3.12、[uv](https://docs.astral.sh/uv/)。
 
-## 📄 致谢
+```bash
+cp .env.example .env
+npm run setup:all     # 安装前端与后端依赖
+npm run dev           # 前端 http://localhost:3000，后端 http://localhost:5001
+```
 
-**MiroFish 得到了盛大集团的战略支持和孵化！**
+后端测试：`cd backend && uv run pytest`
 
-MiroFish 的仿真引擎由 **[OASIS](https://github.com/camel-ai/oasis)** 驱动，我们衷心感谢 CAMEL-AI 团队的开源贡献！
+## ⚠️ 已知限制
 
-## 📈 项目统计
+- 免费或限速的模型会让全流程很慢（一次答辩预演约 45 分钟），但会自动重试，不会无限卡住
+- 生成报告前需先停止模拟；报告阶段不提供“采访”工具
+- 报告引用有时会混入预设的角色设定，或张冠李戴说话人，重要结论请对照右侧的检索出处核对
 
-<a href="https://github.com/666ghj/MiroFish">
- <picture>
-   <source media="(prefers-color-scheme: dark)" srcset="static/image/star-history-dark.svg" />
-   <source media="(prefers-color-scheme: light)" srcset="static/image/star-history-light.svg" />
-   <img alt="666ghj/MiroFish Star History Chart" src="static/image/star-history-light.svg" />
- </picture>
-</a>
+## 📄 致谢与协议
+
+- 原项目：[MiroFish](https://github.com/666ghj/MiroFish)，作者 666ghj，MiroFish 得到盛大集团的支持与孵化
+- 仿真引擎：[OASIS](https://github.com/camel-ai/oasis)，CAMEL-AI 团队
+- 本项目遵循 [AGPL-3.0](./LICENSE)，修改内容同样以 AGPL-3.0 开源
